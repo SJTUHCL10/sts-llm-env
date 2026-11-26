@@ -218,7 +218,7 @@ internal static class GeneratedEffectExecutor
                 case EffectKind.Heal: await CreatureCmd.Heal(target, amount); break;
                 case EffectKind.LoseHp: await CreatureCmd.Damage(c.Choice, target, amount, ValueProp.Unblockable | ValueProp.Unpowered, owner.Creature, source, c.Play); break;
                 case EffectKind.GainMaxHp: await CreatureCmd.GainMaxHp(target, amount); break;
-                case EffectKind.LoseMaxHp: await CreatureCmd.LoseMaxHp(c.Choice, target, amount, isFromCard: true); break;
+                case EffectKind.LoseMaxHp: await CreatureCmd.LoseMaxHp(c.Choice, target, amount, cardSource: source); break;
                 case EffectKind.GainGold: await PlayerCmd.GainGold(amount, owner); break;
                 case EffectKind.LoseGold: await PlayerCmd.LoseGold(amount, owner); break;
                 case EffectKind.CreateCard:

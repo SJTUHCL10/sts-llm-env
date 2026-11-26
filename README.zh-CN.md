@@ -4,7 +4,7 @@
 
 为《杀戮尖塔 2》单人模式添加 LLM 生成的卡牌奖励。涅奥根据你的卡组与战斗过程设计新牌，追加到原版战斗卡牌奖励中。
 
-当前 Mod 版本 `0.2.1`，目标游戏版本 `v0.111.0`。仅支持单人；游戏更新后需要重新检查兼容性。卡图使用游戏占位图，不需要额外 Mod 依赖。
+当前 Mod 版本 `0.2.1`，本源码支持游戏 `v0.114.0`（公开测试分支）的标准单人模式。愚者可获得使用现有机制的生成牌。卡图使用游戏占位图，不需要额外 Mod 依赖。
 
 本次主要更新见 [v0.2.1 发布说明](https://github.com/SJTUHCL10/sts-llm-env/blob/v0.2.1/RELEASE_NOTES.md)，详细变更见 [更新记录](https://github.com/SJTUHCL10/sts-llm-env/blob/v0.2.1/CHANGELOG.md)。
 
@@ -34,7 +34,7 @@
 
 ## 从源码构建
 
-需要 .NET 9 SDK（或能够构建 `net9.0` 的兼容 SDK），以及本机 Windows 版游戏 `v0.111.0`。项目无第三方 NuGet 包依赖，游戏程序集不会打包发布。
+需要 .NET 9 SDK（或能够构建 `net9.0` 的兼容 SDK），以及本机 Windows 版游戏 `v0.114.0`。项目无第三方 NuGet 包依赖，游戏程序集不会打包发布。
 
 ```powershell
 .\build.ps1 -GameDir 'C:\Games\Slay the Spire 2'

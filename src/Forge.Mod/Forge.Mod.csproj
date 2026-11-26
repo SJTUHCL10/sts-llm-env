@@ -14,6 +14,6 @@
     <Reference Include="0Harmony"><HintPath>$(Sts2LibDir)\0Harmony.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
   <Target Name="VerifyGame" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="!Exists('$(Sts2LibDir)\sts2.dll')" Text="Set STS2_GAME_DIR or Sts2GameDir to a Slay the Spire 2 v0.111.0 installation." />
+    <Error Condition="!Exists('$(Sts2LibDir)\sts2.dll')" Text="Set STS2_GAME_DIR or Sts2GameDir to a Slay the Spire 2 v0.114.0 installation." />
   </Target>
 </Project>

@@ -34,7 +34,8 @@ internal static class RewardPreparationPatch
 {
     private static bool Prefix(RewardsSet __instance, ref Task __result)
     {
-        if (Bootstrap.Runtime is not { Eligible: true } runtime
+        if (Bootstrap.Runtime is not { } runtime
+            || !runtime.CanGenerate(__instance.Player.RunState)
             || runtime.Config.GenerationTiming != GenerationTiming.WaitOnReward
             || __instance.Room is not MegaCrit.Sts2.Core.Rooms.CombatRoom
             || __instance.Rewards.OfType<CardReward>().All(r => r.IsPopulated)) return true;
@@ -62,8 +63,8 @@ internal static class RewardPopulatePatch
     private static void Prefix(CardReward __instance, out GeneratedRewardCreation? __state)
     {
         __state = null;
-        if (Bootstrap.Runtime is not { Eligible: true } runtime || Manual.GetValue(__instance) is true
-            || __instance.IsPopulated) return;
+        if (Bootstrap.Runtime is not { } runtime || !runtime.CanGenerate(__instance.Player.RunState)
+            || Manual.GetValue(__instance) is true || __instance.IsPopulated) return;
         var options = (CardCreationOptions?)(Rerolled.GetValue(__instance) is true
             ? RerollOptions.GetValue(__instance) : Options.GetValue(__instance));
         if (options?.Source != CardCreationSource.Encounter) return;

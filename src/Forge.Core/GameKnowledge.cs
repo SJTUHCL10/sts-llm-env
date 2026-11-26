@@ -1,7 +1,6 @@
 namespace Forge.Core;
 
-// Reviewed against the installed v0.111.0 models and native localization. These are
-// design notes, not a simulation of combat. HP ranges come from native capture.
+// Based on native models and localization. HP ranges come from native capture.
 public static class GameKnowledge
 {
     public static string CharacterBackground(CharacterMechanics mechanics)
@@ -46,6 +45,7 @@ public static class GameKnowledge
         "TEST_SUBJECT" => $"Revives through 3 phases, each with a separate HP pool{(ascension is null ? "" : $": {(ascension >= 8 ? "111/212/313" : "100/200/300")} HP")}. Phase 1 has Enrage, gaining Strength from player Skill plays. Phase 2 has rapidly growing multi-hit attacks; Painful Stabs adds Wounds to discard for hits with unblocked damage. Phase 3 introduces alternating Intangible protection and Burns. Needs sustained damage across the first two phases, multi-hit defense and status tolerance.",
         "PHANTASMAL_GARDENER" => "The elite encounter contains 4 gardeners together. Skittish gains Block on the first hit each turn; they also scale Strength. Consider multi-target damage or high damage to eliminate enemies quickly, plus defense against continually growing combined attack pressure.",
         "SKULKING_COLONY" => "Hardened Shell caps HP lost per turn; also scales Strength. One-turn burst cannot bypass the per-turn cap; plan repeated damage and defense.",
+        "EXOSKELETON" => "Hard to Kill caps HP loss at 9 per damage instance. Damage absorbed by Block does not count toward this cap. Consider multiple hits and removing Block.",
         "TERROR_EEL" => "Has a half-HP stun threshold, applies Vulnerable and gains Vigor. Needs burst capacity and defense against amplified attacks.",
         "BYGONE_EFFIGY" => "Does not attack for its first 2 turns, then attacks every turn with high damage. Slow increases attack damage received with each card played that turn. Needs to use the opening window to set up quickly and deal damage.",
         "BYRDONIS" => "Territorial gains Strength each turn, creating continually increasing incoming damage. Needs fast setup into substantial damage and/or Block; slow development faces escalating survival pressure.",

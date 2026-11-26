@@ -1,4 +1,5 @@
 using Forge.Core;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Hooks;
@@ -27,7 +28,14 @@ internal static class GeneratedEffectPreview
             var dealer = effect.Actor == "osty" ? card.Owner?.Osty : card.Owner?.Creature;
             if (!hooks && !triggered && card.Enchantment is { } enchantment)
             { amount += enchantment.EnchantDamageAdditive(amount, props); amount *= enchantment.EnchantDamageMultiplicative(amount, props); }
-            if (hooks) amount = Hook.ModifyDamage(card.Owner!.RunState, card.CombatState, target, dealer, amount, props, triggered ? null : card, null, ModifyDamageHookType.All, mode, out _);
+            if (hooks)
+            {
+                var run = card.Owner!.RunState;
+                amount = Hook.ModifyDamage(run, card.CombatState, target, dealer, amount, props, triggered ? null : card, null, ModifyDamageHookType.All, mode, out _);
+                if (!triggered && target is not null)
+                    amount = CreatureCmd.GetDamageResultsPreview(run, card.CombatState, target, Math.Max(0, amount), props, dealer, card)
+                        .Sum(result => result.TotalDamage + result.OverkillDamage);
+            }
         }
         else if (effect.Kind == EffectKind.Block)
         {

@@ -13,7 +13,7 @@ Neow's Company adds LLM-generated card rewards to Slay the Spire 2 singleplayer.
 
 ## Build, Test, and Development Commands
 
-Run from the repository root. Use .NET 9 SDK or newer compatible SDK. Mod builds require game installation `v0.111.0`.
+Run from the repository root. Use .NET 9 SDK or newer compatible SDK. Mod builds target game installation `v0.114.0` (public beta).
 
 - `.\build.ps1 -GameDir 'C:\Games\Slay the Spire 2'`: runs both test harnesses, builds the mod, regenerates `config.example.json`, and packages into `build/`. Use `-DotnetExe '<path>'` if needed.
 - `dotnet run --project tests/Forge.Tests -c Release`: runs core tests without the game or live network.

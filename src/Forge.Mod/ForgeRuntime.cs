@@ -38,7 +38,8 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     private GenerationContext? _lastContext;
     internal ForgeConfig Config => config;
     internal bool IsSingleplayer => RunManager.Instance.NetService?.Type == NetGameType.Singleplayer;
-    internal bool Eligible => config.Enabled && config.GeneratedCardsPerReward > 0 && IsSingleplayer;
+    internal bool CanGenerate(IRunState run) =>
+        run.GameMode == GameMode.Standard && IsSingleplayer && config.Enabled && config.GeneratedCardsPerReward > 0;
 
     // Match native RewardsSet.WithRewardsFromRoom: the final act's bosses have no card rewards.
     internal static bool HasCombatCardReward(ICombatState combat) => combat.Encounter?.RoomType != RoomType.Boss
@@ -53,7 +54,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     {
         RunManager.Instance.RunStarted += run => Bootstrap.Safe(() =>
         {
-            if (IsSingleplayer && LocalContext.GetMe(run) is { } player) EnsurePool(player);
+            if (CanGenerate(run) && LocalContext.GetMe(run) is { } player) EnsurePool(player);
             else StopRun();
         });
         var manager = CombatManager.Instance;
@@ -67,7 +68,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     private void Begin(ICombatState combat)
     {
         Reset();
-        if (!IsSingleplayer || !HasCombatCardReward(combat)) return;
+        if (!CanGenerate(combat.RunState) || !HasCombatCardReward(combat)) return;
         var player = LocalContext.GetMe(combat);
         if (player is null) return;
         EnsurePool(player);
@@ -100,7 +101,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     {
         if (_combat != combat || _ended || _player is null) return;
         if (kind == "turn_started") _activeTurnSide = combat.CurrentSide;
-        // v111 switches CurrentSide before emitting TurnEnded; remember which side actually started this turn.
+        // CombatManager switches CurrentSide before emitting TurnEnded.
         if (kind == "turn_ended" && _activeTurnSide == CombatSide.Enemy && !_firstEnemyTurnEnded)
         {
             _firstEnemyTurnEnded = true;
@@ -134,7 +135,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
 
     private void MaybePrefetch(GenerationContext context, bool firstCombatStarted = false)
     {
-        if (Eligible && config.GenerationTiming == GenerationTiming.Prefetch)
+        if (config.GenerationTiming == GenerationTiming.Prefetch)
             _session?.TryPrefetch(context, DateTimeOffset.UtcNow, firstEnemyTurnEnded: _firstEnemyTurnEnded,
                 firstCombatStarted: firstCombatStarted);
     }
@@ -148,7 +149,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
         // Cleanup may already have emptied combat piles; retain the last detached combat state.
         if (_lastContext is not null) _lastContext = _lastContext with
         { Run = _capture.Detach(_capture.Run(_player)), CombatSummary = finalSummary, FirstRoundSummary = _firstRoundSummary };
-        if (won && Eligible && config.GenerationTiming == GenerationTiming.Prefetch && _session is { HasRequests: false } && _lastContext is not null)
+        if (won && config.GenerationTiming == GenerationTiming.Prefetch && _session is { HasRequests: false } && _lastContext is not null)
             _session.TryPrefetch(_lastContext, DateTimeOffset.UtcNow, combatEnded: true);
         if (config.GenerationTiming == GenerationTiming.Prefetch) _session?.Seal();
         if (!won) StopRun();
@@ -166,7 +167,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
 
     internal async Task PrepareReward(Player player)
     {
-        if (!Eligible) return;
+        if (!CanGenerate(player.RunState)) return;
         string key = CombatKey(player);
         if (_session?.Key != key) return;
         if (config.GenerationTiming == GenerationTiming.WaitOnReward && !_frozen && _lastContext is not null)
@@ -180,8 +181,8 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
 
     internal CardDefinition[] FreezeReward(CardReward reward)
     {
-        if (!Eligible) return [];
         var player = reward.Player;
+        if (!CanGenerate(player.RunState)) return [];
         EnsurePool(player);
         string combatKey = CombatKey(player);
         string key = RewardKey(reward);

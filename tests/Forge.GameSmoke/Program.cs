@@ -4,6 +4,7 @@ using System.Runtime.Loader;
 using Forge.Core;
 using Forge.Mod;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Combat;
@@ -75,7 +76,7 @@ static class Smoke
         }) Check(orb.IsCanonical);
         foreach (string id in new[] { "strength", "focus" }) foreach (bool negative in new[] { false, true }) Check(NativeMechanics.TemporaryPower(id, negative).IsCanonical);
         Check(ModelDb.Character<Necrobinder>().CardPool.Id.Entry == "NECROBINDER_CARD_POOL" && ModelDb.Character<Defect>().CardPool.Id.Entry == "DEFECT_CARD_POOL");
-        Console.WriteLine("PASS native card/power aliases and role pools resolve against v0.111.0");
+        Console.WriteLine("PASS native card/power aliases and role pools resolve");
         var definition = new CardDefinition
         {
             Name = "涅奥的试炼", Type = ForgeCardType.Attack, Rarity = ForgeRarity.Uncommon,
@@ -514,6 +515,24 @@ static class Smoke
             Check(attackText.Contains("8 +") && attackText.Contains("\n（造成") && attackText.Contains("18"));
             card.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, card.DynamicVars);
             Check(card.DynamicVars["E0"].PreviewValue == 12 && card.GetDescriptionForPile(PileType.Hand).Contains("12"));
+            var shell = ModelDb.Power<HardenedShellPower>().ToMutable();
+            shell.ApplyInternal(other.Creature, 6, silent: true);
+            int hp = other.Creature.CurrentHp;
+            card.UpdateDynamicVarPreview(CardPreviewMode.Normal, other.Creature, card.DynamicVars);
+            Check(card.DynamicVars["E0"].PreviewValue == 6 && other.Creature.CurrentHp == hp && shell.DisplayAmount == 6);
+            other.Creature.GainBlockInternal(4);
+            try
+            {
+                card.UpdateDynamicVarPreview(CardPreviewMode.Normal, other.Creature, card.DynamicVars);
+                Check(card.DynamicVars["E0"].PreviewValue == 10 && other.Creature.Block == 4
+                    && other.Creature.CurrentHp == hp && shell.DisplayAmount == 6);
+            }
+            finally
+            {
+                other.Creature.DamageBlockInternal(4, ValueProp.Move);
+                other.Creature.RemovePowerInternal(shell);
+            }
+            Console.WriteLine("PASS targeted damage preview respects native HP-loss caps and Block without changing combat state");
             var loaded = (NeowGeneratedCard)CardModel.FromSerializable(card.ToSerializable()); loaded.Owner = owner;
             owner.PlayerCombatState.Hand.RemoveInternal(card); owner.PlayerCombatState.Hand.AddInternal(loaded);
             loaded.UpdateDynamicVarPreview(CardPreviewMode.Normal, other.Creature, loaded.DynamicVars);
@@ -527,7 +546,7 @@ static class Smoke
             card.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "碎星", Type = ForgeCardType.Attack, Rarity = ForgeRarity.Uncommon, Forms = [xForm, xForm] });
             card.UpdateDynamicVarPreview(CardPreviewMode.Normal, other.Creature, card.DynamicVars);
             string xText = card.GetDescriptionForPile(PileType.Hand, other.Creature);
-            Check(card.DynamicVars["E0"].PreviewValue == 30.375m && xText.Contains("(5 × X)") && xText.Contains("\n（造成[green]30[/green]点伤害）")
+            Check(card.DynamicVars["E0"].PreviewValue == 30m && xText.Contains("(5 × X)") && xText.Contains("\n（造成[green]30[/green]点伤害）")
                 && owner.PlayerCombatState.Stars == 5);
             owner.PlayerCombatState.Hand.RemoveInternal(card); owner.PlayerCombatState.DrawPile.AddInternal(card);
             card.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, card.DynamicVars);
@@ -695,7 +714,7 @@ static class Smoke
             Check(Activations(evoke) == 1);
             // Execute a real multi-target rule action through native damage commands without visual effects.
             var guard = new Harmony("forge.smoke.extended-event-targets");
-            guard.Patch(AccessTools.Method(typeof(CreatureCmd), "Damage", [typeof(PlayerChoiceContext), typeof(IEnumerable<Creature>), typeof(decimal), typeof(ValueProp), typeof(Creature), typeof(CardModel), typeof(CardPlay)]), prefix: new HarmonyMethod(typeof(Smoke), nameof(DamageWithoutVisuals)));
+            guard.Patch(AccessTools.Method(typeof(CreatureCmd), nameof(CreatureCmd.Damage), [typeof(PlayerChoiceContext), typeof(IEnumerable<Creature>), typeof(decimal), typeof(ValueProp), typeof(Creature), typeof(CardModel), typeof(CardPlay), typeof(ModifyDamageHookType)]), prefix: new HarmonyMethod(typeof(Smoke), nameof(DamageWithoutVisuals)));
             try
             {
                 var form = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.Damage, Target = "event.targets", Amount = 3 }] };
@@ -730,12 +749,17 @@ static class Smoke
     {
         var source = combat.CreateCard<NeowGeneratedCard>(owner);
         var probe = new SelectionProbe();
-        using var selector = CardSelectCmd.PushSelector(probe);
         var guard = new Harmony("neowscompany.tests.any-selection");
         // Native choice logging initializes Godot.OS, unavailable in this console harness.
         guard.Patch(AccessTools.Method(typeof(CardSelectCmd), "LogChoice"), prefix: new HarmonyMethod(typeof(Smoke), nameof(SkipSelectionLog)));
         guard.Patch(AccessTools.PropertyGetter(typeof(CombatManager), nameof(CombatManager.IsOverOrEnding)), prefix: new HarmonyMethod(typeof(Smoke), nameof(SelectionCombatOpen)));
         guard.Patch(AccessTools.PropertyGetter(typeof(CombatManager), nameof(CombatManager.IsEnding)), prefix: new HarmonyMethod(typeof(Smoke), nameof(SelectionCombatOpen)));
+        var manager = RunManager.Instance;
+        var previousStack = manager.CardSelectorStack;
+        var setStack = AccessTools.PropertySetter(typeof(RunManager), nameof(RunManager.CardSelectorStack));
+        var stack = new CardSelectorStack(owner.RunState);
+        using var selector = stack.PushSelector(owner, probe);
+        setStack.Invoke(manager, [stack]);
         try
         {
             foreach (var pileName in Enum.GetValues<CardPileName>())
@@ -781,7 +805,7 @@ static class Smoke
                 }
             }
         }
-        finally { guard.UnpatchAll(guard.Id); }
+        finally { setStack.Invoke(manager, [previousStack]); guard.UnpatchAll(guard.Id); }
         Console.WriteLine("PASS any selection uses native choices for zero/partial/all cards in all piles, filters, source exclusion, save/load and bounded choose compatibility");
     }
     private static bool SelectionCombatOpen(ref bool __result) { __result = false; return false; }
@@ -1141,6 +1165,14 @@ static class Smoke
     {
         guard.Patch(AccessTools.PropertyGetter(typeof(ForgeRuntime), nameof(ForgeRuntime.IsSingleplayer)),
             prefix: new HarmonyMethod(typeof(Smoke), nameof(SingleplayerRewardFixture)));
+        var eligibility = new ForgeRuntime(Path.GetTempPath(), new ForgeConfig { GeneratedCardsPerReward = 1 });
+        foreach (var mode in new[] { GameMode.Standard, GameMode.Daily, GameMode.Blitz, GameMode.Dread })
+        {
+            var player = Player.CreateForNewRun<Fool>(UnlockState.all, 20);
+            var run = RunState.CreateForTest([player], acts: [ModelDb.Act<Overgrowth>()], gameMode: mode, seed: "REWARD_MODE");
+            Check(eligibility.CanGenerate(run) == (mode == GameMode.Standard));
+        }
+        Console.WriteLine("PASS standard singleplayer mode allows generation for Fool and excludes Daily, Blitz and Dread");
         guard.Patch(AccessTools.Method(typeof(MegaCrit.Sts2.Core.Rewards.CardReward), "Populate"),
             prefix: new HarmonyMethod(typeof(RewardPopulatePatch), "Prefix"),
             postfix: new HarmonyMethod(typeof(RewardPopulatePatch), "Postfix"),
@@ -1334,7 +1366,7 @@ static class Smoke
         var guard = new Harmony("neowscompany.tests.fatal");
         guard.Patch(AccessTools.Method(typeof(AttackCommand), nameof(AttackCommand.Execute)), prefix: new HarmonyMethod(typeof(Smoke), nameof(AttackWithoutVisuals)));
         guard.Patch(AccessTools.Method(typeof(CreatureCmd), nameof(CreatureCmd.Damage),
-            [typeof(PlayerChoiceContext), typeof(IEnumerable<Creature>), typeof(decimal), typeof(ValueProp), typeof(Creature), typeof(CardModel), typeof(CardPlay)]),
+            [typeof(PlayerChoiceContext), typeof(IEnumerable<Creature>), typeof(decimal), typeof(ValueProp), typeof(Creature), typeof(CardModel), typeof(CardPlay), typeof(ModifyDamageHookType)]),
             prefix: new HarmonyMethod(typeof(Smoke), nameof(DamageWithoutVisuals)));
         guard.Patch(AccessTools.Method(typeof(CreatureCmd), nameof(CreatureCmd.Heal)), prefix: new HarmonyMethod(typeof(Smoke), nameof(HealWithoutAnimation)));
         guard.Patch(AccessTools.Method(typeof(Cmd), nameof(Cmd.CustomScaledWait)), prefix: new HarmonyMethod(typeof(Smoke), nameof(SkipCommandWait)));
@@ -1490,7 +1522,14 @@ static class Smoke
     private static DamageResult[] NativeTestDamage(IEnumerable<Creature> targets, decimal amount, ValueProp props)
     {
         var creatures = targets.Where(t => t.IsAlive).ToArray();
-        var results = creatures.Select(t => t.LoseHpInternal(amount, props)).ToArray();
+        var results = creatures.Select(target =>
+        {
+            var loss = target.LoseHpInternal(amount);
+            return new DamageResult(target, props)
+            {
+                UnblockedDamage = loss.hpLost, OverkillDamage = loss.overkillAmount, WasTargetKilled = loss.killed
+            };
+        }).ToArray();
         if (FatalCapture.EndAfterKill && creatures.FirstOrDefault()?.CombatState is { } combat && combat.Enemies.All(t => t.IsDead)) FatalCapture.Ending = true;
         return results;
     }
@@ -1520,7 +1559,7 @@ static class Smoke
     }
     private static void CheckTextContracts()
     {
-        foreach (var character in new CharacterModel[] { ModelDb.Character<Ironclad>(), ModelDb.Character<Silent>(), ModelDb.Character<Regent>(), ModelDb.Character<Necrobinder>(), ModelDb.Character<Defect>() })
+        foreach (var character in new CharacterModel[] { ModelDb.Character<Ironclad>(), ModelDb.Character<Silent>(), ModelDb.Character<Regent>(), ModelDb.Character<Necrobinder>(), ModelDb.Character<Defect>(), ModelDb.Character<Fool>() })
         {
             var owner = Player.CreateForNewRun(character, UnlockState.all, 10);
             // Text requires an owner for the native character energy icon, no inventory or combat effects.
@@ -1543,7 +1582,7 @@ static class Smoke
             text = card.RuntimeDescriptionText(true);
             Check(text.Contains("耗能为0" + icon + "的牌") && !text.Contains("本场战斗"));
         }
-        Console.WriteLine("PASS all five character card/visual pools, cloned pools, energy icons in card/upgrade/power text and captured listener amounts");
+        Console.WriteLine("PASS all six character card/visual pools, cloned pools, energy icons in card/upgrade/power text and captured listener amounts");
     }
     private static void CheckFormulaUpgradeContracts(Player owner)
     {
