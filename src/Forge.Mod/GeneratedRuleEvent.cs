@@ -24,6 +24,7 @@ internal sealed record GeneratedRuleEvent(RuleEvent Kind)
     internal string? PowerType { get; init; }
     internal bool? Temporary { get; init; }
     internal string? Orb { get; init; }
+    internal string? Melody { get; init; }
     internal bool? Attack { get; init; }
     internal bool? FromHandDraw { get; init; }
     internal bool? CausedByEthereal { get; init; }
@@ -35,7 +36,7 @@ internal sealed record GeneratedRuleEvent(RuleEvent Kind)
         {
             CardModel => "card", PowerModel => "power", RelicModel => "relic", OrbModel => "orb", null => "unknown", _ => "other"
         },
-        Power = Power, PowerType = PowerType, Temporary = Temporary, Orb = Orb, Attack = Attack,
+        Power = Power, PowerType = PowerType, Temporary = Temporary, Orb = Orb, Melody = Melody, Attack = Attack,
         OwnTurn = owner.CombatState is { } combat ? combat.CurrentSide == owner.Side : null,
         FromHandDraw = FromHandDraw, CausedByEthereal = CausedByEthereal,
         AutoPlay = Play?.IsAutoPlay, LastInSeries = Play?.IsLastInSeries

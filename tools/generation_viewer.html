@@ -250,15 +250,20 @@
     // renderer for those records; new journals use the shared renderer's saved text.
     const textNames = {...types,...kinds, frail:'脆弱',doom:'灾厄',focus:'集中',vigor:'活力',thorns:'荆棘',plating:'覆甲',intangible:'无实体',artifact:'人工制品',buffer:'缓冲',
       soul:'灵魂',shiv:'小刀',wound:'伤口',dazed:'晕眩',burn:'灼伤',void:'虚空',slimed:'黏液',fuel:'燃料',debris:'碎屑',minion_strike:'仆从打击',minion_sacrifice:'仆从捐躯',minion_dive:'仆从俯冲',sovereign_blade:'君王之剑',
-      lightning:'闪电',frost:'冰霜',dark:'黑暗',plasma:'等离子',glass:'玻璃',random:'随机',hp:'生命',max_hp:'最大生命',gold:'金币',hand_size:'手牌数',draw_size:'抽牌堆牌数',discard_size:'弃牌堆牌数',exhaust_size:'消耗堆牌数',orb_count:'充能球数',orb_capacity:'充能球栏位数',event_amount:'事件数值',damage_dealt:'上次攻击实际伤害',status:'状态',curse:'诅咒',sly:'奇巧'};
+      lightning:'闪电',frost:'冰霜',dark:'黑暗',plasma:'等离子',glass:'玻璃',random:'随机',hp:'生命',max_hp:'最大生命',gold:'金币',hand_size:'手牌数',draw_size:'抽牌堆牌数',discard_size:'弃牌堆牌数',exhaust_size:'消耗堆牌数',orb_count:'充能球数',orb_capacity:'充能球栏位数',event_amount:'事件数值',damage_dealt:'上次攻击实际伤害',status:'状态',curse:'诅咒',sly:'奇巧',
+      aim:'瞄准',stretch:'拉伸',joy:'喜悦',sadness:'悲伤',wah:'哇',cho:'啾',ki:'叽',strike:'打击',defend:'防御',minion:'仆从',osty_attack:'奥斯提攻击',shoot:'发射',
+      arrow_capacity:'箭位数',arrows_available:'可用箭矢数',impaled_arrows:'扎有的己方箭矢数'};
     const textName = id => textNames[id] ?? id;
-    const powerUnit = id => ['strength','dexterity','focus','vigor','thorns','plating'].includes(id) ? '点' : '层';
+    const powerUnit = id => ['strength','dexterity','focus','vigor','thorns','plating','aim','stretch'].includes(id) ? '点' : '层';
     const pileText = pile => ({hand:'手牌',draw:'抽牌堆',discard:'弃牌堆',exhaust:'消耗堆'}[pile] ?? pile);
     function numberText(value=1,cost={}) {
       if (value == null) return '1';
       if (typeof value !== 'object') return String(value);
       if (value.stat) {
         if ((value.stat === 'paid_energy' && cost.energy_x) || (value.stat === 'paid_stars' && cost.stars_x)) return 'X';
+        if (value.stat === 'result_count') return '本次消耗的牌数';
+        if (value.stat === 'melody_count') return '本回合的旋律种数';
+        if (value.stat === 'melody') return '本回合'+textName(value.id)+'旋律（有为1，无为0）';
         if (['paid_energy','paid_stars'].includes(value.stat)) return '本次消耗的'+(value.stat === 'paid_energy' ? '能量' : '星')+'数量';
         return ({osty:'奥斯提的',target:'目标的'}[value.of] ?? '你的')+textName(value.stat === 'power' ? value.id : value.stat)+(value.stat === 'power' ? powerUnit(value.id)+'数' : '');
       }
@@ -275,7 +280,7 @@
       return operand(condition.left,condition.right)+' '+({eq:'=',ne:'≠',gt:'>',ge:'≥',lt:'<',le:'≤'}[condition.op] ?? condition.op)+' '+operand(condition.right,condition.left);
     }
     function filterText(filter={},pool='') {
-      return (filter.cost != null ? '耗能为'+filter.cost+'点能量的' : '')+(filter.keyword ? textName(filter.keyword)+'的' : '')+
+      return (filter.cost != null ? '耗能为'+filter.cost+'点能量的' : '')+(filter.tag ? '带有'+textName(filter.tag)+'标签的' : '')+(filter.keyword ? textName(filter.keyword)+'的' : '')+
         (filter.upgraded == null ? '' : filter.upgraded ? '已升级' : '未升级')+(filter.rarity ? textName(filter.rarity) : '')+pool+(filter.type ? textName(filter.type) : '')+(filter.id ? textName(filter.id) : '');
     }
     function targetText(target,cost={}) {
@@ -296,6 +301,9 @@
       let text;
       switch (effect.kind) {
         case 'damage': text = (effect.actor === 'osty' ? '奥斯提' : '')+(effect.target === 'enemy' ? '' : '对'+target)+'造成'+n+'点伤害。'; break;
+        case 'shoot_arrow': text = '发射一支箭矢，造成'+n+'点伤害'+(effect.hits == null ? '' : numberText(effect.hits,cost)+'次')+'。'; break;
+        case 'gain_arrow_slots': text = '本场战斗增加'+n+'个箭位。'; break;
+        case 'dislodge_arrow': text = '使'+target+'身上'+(effect.count == null ? '所有' : '至多'+numberText(effect.count,cost)+'支')+'你的箭矢松脱。'; break;
         case 'block': text = (self ? '' : target)+'获得'+n+'点格挡。'; break;
         case 'draw': text = '抽'+n+'张牌。'; break;
         case 'gain_energy': case 'gain_stars': text = '获得'+n+'点'+(effect.kind === 'gain_energy' ? '能量' : '星')+'。'; break;
@@ -334,6 +342,7 @@
       if (effect.until === 'turn' && ['apply_power','add_keyword'].includes(effect.kind))
         text += effect.kind === 'add_keyword' || self || effect.target === 'osty' ? '持续至回合结束。' : '持续至目标的回合结束。';
       if (effect.on_fatal) text += '斩杀：'+effectsText(effect.on_fatal,cost).join('');
+      if (effect.on_shoot) text += '\n发射成功后，'+effectsText(effect.on_shoot,cost).map(line => line.replace(/。$/,'')).join('，')+'。';
       if (effect.condition) text = '若'+conditionText(effect.condition,cost)+'，'+text;
       if (effect.repeat != null) text = '重复以下效果'+numberText(effect.repeat,cost)+'次：'+text;
       return text;
@@ -343,6 +352,10 @@
       const verb = {turn_start:'在你的回合开始时',turn_end:'在你的回合结束时',card_played:'打出',card_drawn:'抽到',card_discarded:'丢弃',card_exhausted:'消耗',card_generated:'生成',damage_received:'受到伤害后',attack_completed:'攻击结算后',summoned:'召唤后',orb_channeled:'生成充能球后',orb_evoked:'激发充能球后'}[event] ?? event;
       const card = filterText(trigger.filter)+(trigger.filter?.id ? '' : '牌');
       let when = ['card_played','card_drawn','card_discarded','card_exhausted','card_generated'].includes(event) ? '每当你'+verb+'一张'+card : verb;
+      if (event === 'melody_gained') when = '每当你获得'+(trigger.where?.melody ? textName(trigger.where.melody) : '一种')+'旋律时';
+      if (event === 'arrow_shot') when = '每当你发射一支箭矢时';
+      if (event === 'arrow_impaled') when = '每当你用箭矢扎穿目标时';
+      if (event === 'arrow_dislodged') when = '每当你的一支箭矢松脱时';
       const life = rule.lifetime ?? 'combat', turns = rule.turns ?? 1;
       const lifetime = life === 'combat' ? (cardType === 'power' ? '' : '本场战斗，') : life === 'next_turn' ? '下回合，' : event === 'turn_start' ? (turns === 1 ? '下回合，' : '接下来的'+turns+'个回合，') : turns === 1 ? '本回合，' : '从本回合起的'+turns+'个回合，';
       if (trigger.occurrence) {
@@ -380,6 +393,7 @@
     function renderModernCard(card, texts=[]) {
       const node = el('article',undefined,'card');
       node.append(el('div',card.name ?? '未命名','name'),el('div',[types[card.type] ?? card.type,types[card.rarity] ?? card.rarity].join(' · '),'muted'));
+      for (const tag of card.tags ?? []) node.append(badge('',textName(tag)));
       const actionNames = {damage:'伤害',block:'格挡',draw:'抽牌',gain_energy:'获得能量',gain_stars:'获得星',apply_power:'施加状态',discard:'弃牌',exhaust:'消耗',move:'移动牌',select:'选牌',upgrade:'升级',copy:'复制',transform:'变化',create_card:'生成牌',play:'自动打出',add_keyword:'赋予关键词',remove_keyword:'移除关键词',set_cost:'修改费用',summon:'召唤',forge:'铸造',channel:'生成球',evoke:'激发',orb_passive:'球被动',orb_slots:'球槽',heal:'回血',lose_hp:'失去生命'};
       const format = value => typeof value === 'object' ? JSON.stringify(value) : String(value);
       const appendAction = (parent,action) => {

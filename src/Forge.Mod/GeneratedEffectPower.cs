@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.FoolArrows;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -119,14 +120,23 @@ public sealed class GeneratedEffectPower : PowerModel
         if (_snapshot is null || side != Owner.Side || !participants.Contains(Owner)) return;
         EffectTriggerRuntime.EndTurn(Form, _snapshot.State); await RemoveIfExpired();
     }
-    public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+    public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        if (ReferenceEquals(_armingPlay, cardPlay)) { _armingPlay = null; return Task.CompletedTask; }
-        return Fire(choiceContext, new(RuleEvent.CardPlayed)
+        if (ReferenceEquals(_armingPlay, cardPlay)) { _armingPlay = null; return; }
+        var played = new GeneratedRuleEvent(RuleEvent.CardPlayed)
         {
             Actor = cardPlay.Player.Creature, Source = cardPlay.Player.Creature, SourceModel = cardPlay.Card, Card = cardPlay.Card, Play = cardPlay,
             Target = cardPlay.Target, Subject = cardPlay.Target, Targets = cardPlay.Target is { } target ? [target] : []
-        });
+        };
+        string[] melodies = _snapshot is not null && Form.Listeners.Any(rule => rule.Trigger.Event == RuleEvent.MelodyGained)
+            ? NativeMechanics.Melodies.Where(melody => cardPlay.Card.Tags.Contains(melody.Tag) && MelodyCmd.IsFirstPlayThisTurn(cardPlay, melody.Tag))
+                .Select(melody => melody.Id).ToArray() : [];
+        await Fire(choiceContext, played);
+        foreach (string melody in melodies)
+            await Fire(choiceContext, new(RuleEvent.MelodyGained)
+            {
+                Actor = played.Actor, Source = played.Source, SourceModel = played.SourceModel, Card = played.Card, Melody = melody, Amount = 1
+            });
     }
     private static GeneratedRuleEvent CardEvent(RuleEvent kind, CardModel card) => new(kind) { Card = card, Actor = card.Owner.Creature };
     public override Task AfterCardDrawn(PlayerChoiceContext choiceContext, CardModel card, bool fromHandDraw) => Fire(choiceContext, CardEvent(RuleEvent.CardDrawn, card) with { FromHandDraw = fromHandDraw });
@@ -177,6 +187,18 @@ public sealed class GeneratedEffectPower : PowerModel
             Target = affected.FirstOrDefault(), Subject = affected.FirstOrDefault(), Targets = affected
         });
     }
+    public override Task AfterArrowShot(Player owner, ArrowSlot? arrow, PlayerChoiceContext context, CardModel? source) =>
+        arrow is null ? Task.CompletedTask : FireArrow(context, RuleEvent.ArrowShot, owner, source);
+    public override Task AfterArrowImpaled(ImpaledPower power, ArrowSlot arrow, PlayerChoiceContext context, CardModel? source) =>
+        FireArrow(context, RuleEvent.ArrowImpaled, arrow.owner, source, power.Owner);
+    public override Task AfterArrowDislodged(ImpaledPower power, ArrowSlot arrow, PlayerChoiceContext context, CardModel? source) =>
+        FireArrow(context, RuleEvent.ArrowDislodged, arrow.owner, source, power.Owner);
+    private Task FireArrow(PlayerChoiceContext context, RuleEvent kind, Player owner, CardModel? source, Creature? target = null) =>
+        Fire(context, new(kind)
+        {
+            Actor = owner.Creature, Source = owner.Creature, SourceModel = source, Card = source,
+            Subject = target, Target = target, Targets = target is null ? [] : [target], Amount = 1
+        });
     private Task FireTurn(PlayerChoiceContext choice, RuleEvent kind) => Fire(choice, new GeneratedRuleEvent(kind) { Actor = Owner });
     private async Task Fire(PlayerChoiceContext choice, GeneratedRuleEvent occurrence)
     {
@@ -208,6 +230,7 @@ public sealed class GeneratedEffectPower : PowerModel
             {
                 var rule = form.Listeners[i];
                 context.Selections.Clear();
+                context.Results.Clear();
                 if (eligible[i] && EffectTriggerRuntime.TryConsume(form, snapshot.State, i, occurrence.Kind, ordinals[i], context.Matches(rule.Condition)))
                     await GeneratedEffectExecutor.ExecuteGroup(context, rule.Effects, offset);
                 offset += CardEffect.Flatten(rule.Effects).Count();
@@ -232,7 +255,7 @@ internal static class GeneratedEventFacts
     internal static void Capture(CombatHistoryEntry entry)
     {
         var card = new[] { RuleEvent.CardPlayed, RuleEvent.CardDrawn, RuleEvent.CardDiscarded, RuleEvent.CardExhausted, RuleEvent.CardGenerated }.Select(type => EventCard(entry, type)).FirstOrDefault(c => c is not null);
-        if (card is not null) Saved.GetValue(entry, _ => new(card.Id, card.Type, card.Rarity, card.EnergyCost.CostsX ? -1 : card.EnergyCost.GetWithModifiers(CostModifiers.All), card.IsUpgraded, card.Keywords.ToArray(), card.Tags.Select(tag => System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(tag.ToString())).ToArray()));
+        if (card is not null) Saved.GetValue(entry, _ => new(card.Id, card.Type, card.Rarity, card.EnergyCost.CostsX ? -1 : card.EnergyCost.GetWithModifiers(CostModifiers.All), card.IsUpgraded, card.Keywords.ToArray(), card.Tags.Select(NativeMechanics.TagId).ToArray()));
     }
     internal static int Ordinal(EffectTrigger trigger, Creature owner, ICombatState combat)
     {

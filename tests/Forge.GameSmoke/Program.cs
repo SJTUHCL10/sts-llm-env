@@ -610,6 +610,7 @@ static class Smoke
             CheckExtendedEventContracts(card, owner, combat);
             CheckAnySelectionContracts(owner, combat);
             CheckQuantityAndDecimalContracts(owner, other, combat);
+            CheckMelodyContracts(owner, combat);
         }
         finally { CombatManager.Instance.History.Clear(); turnField.SetValue(CombatManager.Instance, previous); guard.UnpatchAll(guard.Id); }
     }
@@ -1371,6 +1372,8 @@ static class Smoke
         guard.Patch(AccessTools.Method(typeof(CreatureCmd), nameof(CreatureCmd.Heal)), prefix: new HarmonyMethod(typeof(Smoke), nameof(HealWithoutAnimation)));
         guard.Patch(AccessTools.Method(typeof(Cmd), nameof(Cmd.CustomScaledWait)), prefix: new HarmonyMethod(typeof(Smoke), nameof(SkipCommandWait)));
         guard.Patch(AccessTools.Method(typeof(SfxCmd), nameof(SfxCmd.Play), [typeof(string), typeof(float)]), prefix: new HarmonyMethod(typeof(Smoke), nameof(SkipSound)));
+        guard.Patch(AccessTools.Method(typeof(ImpaledPower), nameof(ImpaledPower.AfterApplied)),
+            prefix: new HarmonyMethod(typeof(Smoke), nameof(SkipCommandWait)));
         var added = new List<Creature>();
         int oldMaxHp = owner.Creature.MaxHp, oldHp = owner.Creature.CurrentHp, oldGold = owner.Gold;
         Creature Enemy(int hp)
@@ -1452,6 +1455,103 @@ static class Smoke
             var last = Execute(enemy);
             Check(FatalCapture.Ending && owner.Gold == 7 && owner.Creature.MaxHp == beforeMax + 3 && !last.ResolvingFatal);
 
+            ResetEnemies(); enemy = Enemy(20);
+            owner.Gold = 0;
+            var shot = new CardEffect { Kind = EffectKind.ShootArrow, Target = "enemy", Amount = 5, Hits = 2,
+                OnFatal = [gold], OnShoot = [gold with { Amount = new() { Stat = "gold" } }, gold with { Amount = 2 }] };
+            Configure([shot]);
+            Check(card.Tags.Contains(CardTag.Shoot) && NativeMechanics.Matches(card, new() { Tag = "shoot" }));
+            Check(ArrowCmd.GetAvailableArrowCount(owner) == 0);
+            Execute(enemy);
+            Check(FatalCapture.Attacks == 0 && enemy.CurrentHp == 20 && owner.Gold == 0);
+            var hand = owner.PlayerCombatState!.Hand;
+            bool wasInHand = card.Pile?.Type == PileType.Hand;
+            if (wasInHand) hand.RemoveInternal(card);
+            hand.AddInternal(card); // Native cross-character fallback gives a slot when Shoot enters an active pile.
+            Check(owner.PlayerCombatState.Arrows.Count == 1 && ArrowCmd.GetAvailableArrowCount(owner) == 1);
+            var aim = ModelDb.Power<AimPower>().ToMutable();
+            aim.ApplyInternal(owner.Creature, 3, silent: true);
+            card.UpdateDynamicVarPreview(CardPreviewMode.Normal, enemy, card.DynamicVars);
+            Check(card.DynamicVars["E0"].PreviewValue == 7 && ArrowCmd.GetAvailableArrowCount(owner) == 1);
+            owner.Creature.RemovePowerInternal(aim);
+            Check(card.DynamicVars["E1"].BaseValue == 7 && card.DynamicVars["E3"].BaseValue == 2);
+            Execute(enemy);
+            Check(FatalCapture.Attacks == 1 && enemy.CurrentHp == 10 && owner.Gold == 2
+                && NativeMechanics.ImpaledArrows(enemy, owner) == 1 && ArrowCmd.GetAvailableArrowCount(owner) == 0);
+            Execute(enemy);
+            Check(FatalCapture.Attacks == 1 && owner.Gold == 2 && enemy.CurrentHp == 10);
+            var recall = new CardEffect { Kind = EffectKind.DislodgeArrow, Target = "enemy" };
+            Configure([recall], ForgeCardType.Skill);
+            Execute(enemy);
+            Check(NativeMechanics.ImpaledArrows(enemy, owner) == 0 && ArrowCmd.GetAvailableArrowCount(owner) == 1);
+
+            Configure([shot]);
+            owner.Gold = 0;
+            Execute(enemy);
+            Check(enemy.IsDead && owner.Gold == 16 && ArrowCmd.GetAvailableArrowCount(owner) == 1); // Fatal 7, then derive 7 + 2.
+            ResetEnemies(); enemy = Enemy(10);
+            owner.Gold = 0; FatalCapture.EndAfterKill = true;
+            Execute(enemy);
+            Check(enemy.IsDead && owner.Gold == 7 && ArrowCmd.GetAvailableArrowCount(owner) == 1);
+            if (!wasInHand) hand.RemoveInternal(card);
+            Console.WriteLine("PASS native cross-character arrow slots, aim preview, multi-hit shot, recall and fatal payoff ordering");
+
+            ResetEnemies(); enemy = Enemy(20);
+            owner.Gold = 0;
+            var arrowRules = new[] { RuleEvent.ArrowShot, RuleEvent.ArrowImpaled, RuleEvent.ArrowDislodged }.Select((kind, i) => new CardRule
+            {
+                Trigger = new() { Event = kind, Where = kind == RuleEvent.ArrowShot ? null : new() { Target = "enemy" } },
+                Condition = new() { Op = Comparison.Eq, Left = new() { Stat = "arrows_available" }, Right = 0 },
+                Effects = [gold with { Amount = 1 << i }]
+            }).ToArray();
+            var listener = (GeneratedEffectPower)ModelDb.Power<GeneratedEffectPower>().ToMutable();
+            Configure([], ForgeCardType.Power, arrowRules);
+            listener.Configure(card); listener.ApplyInternal(owner.Creature, 1, silent: true);
+            try
+            {
+                Configure([shot with { OnFatal = null, OnShoot = null }]);
+                Execute(enemy); Execute(enemy);
+                Check(owner.Gold == 3);
+                Configure([recall], ForgeCardType.Skill);
+                Execute(enemy);
+                Check(owner.Gold == 7 && ArrowCmd.GetAvailableArrowCount(owner) == 1);
+            }
+            finally { owner.Creature.RemovePowerInternal(listener); }
+            ResetEnemies(); enemy = Enemy(4);
+            Configure([], ForgeCardType.Power,
+                [new() { Trigger = new() { Event = RuleEvent.ArrowShot },
+                    Effects = [new() { Kind = EffectKind.Damage, Target = "random_enemy", Amount = 9 }] }]);
+            listener = (GeneratedEffectPower)ModelDb.Power<GeneratedEffectPower>().ToMutable();
+            listener.Configure(card); listener.ApplyInternal(owner.Creature, 1, silent: true);
+            try
+            {
+                owner.Gold = 0;
+                Configure([shot]);
+                Check(Execute(enemy).DamageDealt == 0 && FatalCapture.Attacks == 0 && enemy.IsDead
+                    && owner.Gold == 2 && ArrowCmd.GetAvailableArrowCount(owner) == 1);
+            }
+            finally { owner.Creature.RemovePowerInternal(listener); }
+            Configure([new() { Kind = EffectKind.GainArrowSlots, Amount = 2 }], ForgeCardType.Power);
+            Execute(null);
+            Check(owner.PlayerCombatState.Arrows.Count == 3 && ArrowCmd.GetAvailableArrowCount(owner) == 3);
+            Console.WriteLine("PASS native arrow events observe release, impalement and pre-return dislodge; premature death returns the arrow without claiming Fatal");
+
+            ResetEnemies(); Enemy(20);
+            var sad = combat.CreateCard(NativeMechanics.Card("sadness"), owner); hand.AddInternal(sad);
+            var otherSad = combat.CreateCard(NativeMechanics.Card("sadness"), owner); hand.AddInternal(otherSad);
+            var joyful = combat.CreateCard(NativeMechanics.Card("joy"), owner); hand.AddInternal(joyful);
+            var exhaust = new CardEffect { Kind = EffectKind.Exhaust, As = "spent",
+                Target = new() { Pile = CardPileName.Hand, Pick = SelectionMode.All, Filter = new() { Id = "sadness" } } };
+            Configure([exhaust, gold with { Amount = new() { Stat = "result_count", Id = "spent" } }], ForgeCardType.Skill);
+            owner.Gold = 0;
+            Check(Execute(null).Results["spent"] == 2 && owner.Gold == 2
+                && sad.Pile?.Type == PileType.Exhaust && otherSad.Pile?.Type == PileType.Exhaust && joyful.Pile == hand);
+            Check(Execute(null).Results["spent"] == 0 && owner.Gold == 2);
+            owner.PlayerCombatState.ExhaustPile.RemoveInternal(sad);
+            owner.PlayerCombatState.ExhaustPile.RemoveInternal(otherSad);
+            hand.RemoveInternal(joyful);
+            Console.WriteLine("PASS native Sadness and Joy filtering, actual exhaust counts and empty selection");
+
             // Rule damage uses native unpowered results and flattened slots after immediate groups.
             ResetEnemies(); enemy = Enemy(5); owner.Gold = 0;
             var rule = new CardRule { Trigger = new() { Event = RuleEvent.TurnEnd }, Effects = [damage with { Target = "event.target" }, gold with { Amount = 2 }] };
@@ -1513,6 +1613,69 @@ static class Smoke
             owner.Creature.SetMaxHpInternal(oldMaxHp); owner.Creature.SetCurrentHpInternal(oldHp); owner.Gold = oldGold;
         }
     }
+    private static void CheckMelodyContracts(Player owner, CombatState combat)
+    {
+        var history = CombatManager.Instance.History;
+        history.Clear();
+        var card = combat.CreateCard<NeowGeneratedCard>(owner);
+        var form = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.Block, Amount = new() { Stat = "melody_count" } }] };
+        card.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "旋律契约", Type = ForgeCardType.Skill,
+            Rarity = ForgeRarity.Common, Tags = ["wah", "cho", "ki"], Forms = [form, form] });
+        var rule = new CardRule
+        {
+            Trigger = new() { Event = RuleEvent.MelodyGained, Where = new() { Melody = "ki" }, Filter = new() { Tag = "wah" } },
+            Effects = [new() { Kind = EffectKind.GainGold, Amount = 1 }]
+        };
+        var anyMelody = rule with { Trigger = new() { Event = RuleEvent.MelodyGained }, Effects = [new() { Kind = EffectKind.GainGold, Amount = 2 }] };
+        var ruleForm = new CardForm { Cost = new(), Rules = [rule, anyMelody] };
+        var powerCard = combat.CreateCard<NeowGeneratedCard>(owner);
+        powerCard.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "旋律监听", Type = ForgeCardType.Power,
+            Rarity = ForgeRarity.Common, Forms = [ruleForm, ruleForm] });
+        var power = (GeneratedEffectPower)ModelDb.Power<GeneratedEffectPower>().ToMutable();
+        power.Configure(powerCard); power.ApplyInternal(owner.Creature, 1, silent: true);
+        var hand = owner.PlayerCombatState!.Hand;
+        int previousGold = owner.Gold;
+        var guard = new Harmony("neowscompany.tests.melody");
+        guard.Patch(AccessTools.Method(typeof(SfxCmd), nameof(SfxCmd.Play), [typeof(string), typeof(float)]),
+            prefix: new HarmonyMethod(typeof(Smoke), nameof(SkipSound)));
+        guard.Patch(AccessTools.PropertyGetter(typeof(PowerModel), nameof(PowerModel.ResolvedBigIconPath)),
+            prefix: new HarmonyMethod(typeof(Smoke), nameof(SkipPowerIconPath)));
+        try
+        {
+            hand.AddInternal(card);
+            Check(GeneratedEffectPreview.Resolve(card, 0, null, CardPreviewMode.Normal) == 3 && MelodyCmd.MelodiesThisTurn(owner) == 0);
+            card.UpgradeInternal(silent: true); card.FinalizeUpgradeInternal();
+            var restored = (NeowGeneratedCard)CardModel.FromSerializable(card.ToSerializable());
+            Check(restored.Tags.ToHashSet().SetEquals([CardTag.Wah, CardTag.Cho, CardTag.Ki]));
+            CardPlay MakePlay(int index) => new()
+            {
+                Card = card, Player = owner, Target = null, Resources = new() { EnergySpent = 0, EnergyValue = 0, StarsSpent = 0, StarValue = 0 },
+                ResultPile = PileType.Discard, PlayIndex = index, PlayCount = 2, IsAutoPlay = index > 0
+            };
+            var play = MakePlay(0);
+            var nested = MakePlay(1);
+            history.CardPlayStarted(combat, play);
+            history.CardPlayStarted(combat, nested);
+            var choice = new BlockingPlayerChoiceContext();
+            power.AfterCardPlayed(choice, nested).GetAwaiter().GetResult();
+            Check(owner.Gold == previousGold);
+            power.AfterCardPlayed(choice, play).GetAwaiter().GetResult();
+            Check(owner.Gold == previousGold + 7 && MelodyCmd.MelodiesThisTurn(owner) == 3);
+            Check(new GeneratedExecutionContext(card, choice, play).Read(new() { Stat = "melody", Id = "ki" }) == 1);
+            var capture = new StateCapture();
+            var state = capture.Detach(capture.State(combat, owner)).GetProperty("player_combat");
+            Check(state.GetProperty("melodies").EnumerateArray().Select(melody => melody.GetString()).SequenceEqual(["wah", "cho", "ki"]));
+            Check(capture.Detach(capture.Card(card)).GetProperty("tags").GetArrayLength() == 3);
+        }
+        finally
+        {
+            hand.RemoveInternal(card); owner.Creature.RemovePowerInternal(power); owner.Gold = previousGold;
+            history.Clear(); guard.UnpatchAll(guard.Id);
+        }
+        Console.WriteLine("PASS native first-play melody identity across nested plays, preview, event filtering and saved tags");
+    }
+    private static bool SkipPowerIconPath(ref string __result) { __result = ""; return false; }
+
     private static class FatalCapture
     {
         internal static bool Ending;
@@ -1539,7 +1702,8 @@ static class Smoke
         var targets = (IReadOnlyList<Creature>)AccessTools.Method(typeof(AttackCommand), "GetPossibleTargets").Invoke(__instance, null)!;
         decimal amount = (decimal)AccessTools.Field(typeof(AttackCommand), "_damagePerHit").GetValue(__instance)!;
         var results = (List<List<DamageResult>>)AccessTools.Field(typeof(AttackCommand), "_results").GetValue(__instance)!;
-        results.Add(NativeTestDamage(targets, amount, ValueProp.Move).ToList());
+        int hits = (int)AccessTools.Field(typeof(AttackCommand), "_hitCount").GetValue(__instance)!;
+        for (int hit = 0; hit < hits; hit++) results.Add(NativeTestDamage(targets, amount, __instance.DamageProps).ToList());
         __result = Task.FromResult(__instance); return false;
     }
     private static bool DamageWithoutVisuals(IEnumerable<Creature>? targets, decimal amount, ValueProp props, ref Task<IEnumerable<DamageResult>> __result)

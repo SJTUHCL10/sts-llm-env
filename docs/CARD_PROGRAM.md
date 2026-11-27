@@ -1,6 +1,6 @@
-# 卡牌协议 v9
+# 卡牌协议 v10
 
-卡牌是受校验的数据程序，由游戏侧通过原生命令执行。LLM 返回 `{"cards":[...]}`；文本由程序生成，不参与执行。v8 增加格挡、逐段伤害、能力层数、铸造和星事件，以及事件来源/对象/筛选。v9 移除整次攻击事件，伤害规则按每段、每目标结算；按出牌触发使用 card_played。旧候选池和含已移除事件的旧卡不迁移。
+LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令执行，并从定义生成牌面文案。v10 增加卡牌标签、愚者机制和消耗结果绑定。候选池使用协议号 10。
 
 ## 两个完整形态
 
@@ -16,7 +16,9 @@
 }
 ```
 
-`forms[0]` 为基础形态，`forms[1]` 为升级形态，必须恰好两个，彼此不继承。每个形态独立声明费用、关键词、即时效果与规则；升级可以改变目标、动作顺序、效果数量和机制。名称、类型、稀有度及可选 `flavor` 属于卡牌家族。没有 `schema_version`、`upgrade_*` 或 LLM 生成的实例 ID。
+`forms[0]` 为基础形态，`forms[1]` 为升级形态，必须恰好两个。每个形态独立声明费用、关键词、即时效果与规则。名称、类型、稀有度及可选 `tags`、`flavor` 属于整张卡。
+
+`tags` 可以声明 `strike/defend/shiv/minion/wah/cho/ki`，每项至多一次。射击与奥斯提攻击会分别推导出 `shoot`、`osty_attack`，两个形态必须在这些推导标签上保持一致。原生牌和生成牌都可以通过 `filter.tag` 读取这些标签。
 
 费用为 `cost:{energy?,stars?,energy_x?,stars_x?}`，固定费用数值非负。省略 `energy` 默认为 0，省略 `stars` 表示不使用星费用；X 费用只需 `energy_x:true` 或 `stars_x:true`，不需要额外填写对应的固定费用。例如 `cost:{energy:1,stars_x:true}` 消耗 1 能量和全部星。X 标记优先于同种资源的固定费用，兼容已有显式填写 0 的定义。关键词：`exhaust/ethereal/retain/innate/sly`；能力牌允许 `retain` 和已启用职业的 `sly`，但不能带 `exhaust`。`effects`、`rules`、`keywords` 可省略。每个形态共有 1～24 个动作、最多 8 条规则；每条规则 1～8 个动作。
 
@@ -31,7 +33,7 @@
 | gain_max_hp / lose_max_hp | amount；生物目标默认 self |
 | gain_gold / lose_gold | amount；仅玩家自身 |
 | apply_power | amount、power；力量/集中可用 until:turn |
-| discard / exhaust / upgrade / play | 卡牌目标 |
+| discard / exhaust / upgrade / play | 卡牌目标；exhaust 可用 as 绑定成功数量 |
 | move | 卡牌目标、to |
 | select | 卡牌目标、as；不得附带条件或重复 |
 | copy | 卡牌目标、to；count 默认 1 |
@@ -41,6 +43,9 @@
 | set_cost | 卡牌目标、amount、until:turn 或 combat |
 | summon / forge / channel / orb_slots | amount；channel 还需 orb |
 | evoke / orb_passive | 球目标；evoke 可用 remove:false |
+| shoot_arrow | 即时攻击的根动作，target:enemy、每段 amount、hits 默认为 1；可用 on_shoot 和 on_fatal |
+| gain_arrow_slots | amount 个本场战斗箭位，每个新箭位自带一支箭 |
+| dislodge_arrow | 敌人、随机敌人、全体敌人或事件目标；按敌人取回自己的箭，count 省略则全部取回 |
 
 生物目标：`self/enemy/all_enemies/random_enemy/osty/event.target`。规则没有玩家当前选定的 `enemy`，应使用随机、全体或事件目标。即时攻击使用原生攻击修正；规则和技能中的直接伤害使用 Unpowered。`lose_hp` 绕过格挡并触发原生伤害流程。
 
@@ -49,7 +54,7 @@
 
 ### 斩杀
 
-只有 `damage` 可以附带非空 `on_fatal:[动作]`：
+`damage` 和 `shoot_arrow` 可以附带非空 `on_fatal:[动作]`。
 
 ```json
 {"kind":"damage","target":"enemy","amount":10,"on_fatal":[{"kind":"gain_max_hp","amount":3},{"kind":"gain_gold","amount":20}]}
@@ -57,9 +62,19 @@
 
 伤害前记录各目标的原生 `ShouldOwnerDeathTriggerFatal()`，伤害后使用 `DamageResult.WasTargetKilled` 判断本次伤害是否击杀符合斩杀资格的目标；随从和原生特殊敌人的限制沿用游戏。每次 damage 动作最多执行一次斩杀组，全体伤害击杀多名敌人也只执行一次，包括因条件或目标数值不同而拆开的原生命令。repeat 的每次伤害独立判定；跳过或未击杀不触发。
 
-斩杀组在伤害动作内部执行，击杀最后一个敌人仍完成已触发的组，普通后续动作仍受战斗结束保护。组允许全部已支持动作，包含继续携带 on_fatal 的 damage；战斗操作能否在结束阶段生效由原生命令决定。玩家死亡则停止。组继承当前打出/规则的选定目标、事件数据和来源牌，不把死亡目标重绑为事件目标；enemy 仍指本次打出选定的敌人，死亡目标不会再被操作。
+斩杀组在伤害动作内部执行，击杀最后一个敌人仍完成已触发的组。组内可以继续使用带斩杀的 `damage`，`shoot_arrow` 限于即时根动作。组继承当前打出或规则的选定目标、事件数据和来源牌。结束阶段各动作能否生效由原生命令决定，玩家死亡后停止结算。
 
-组可读取外层 select 绑定，内部新增绑定不会泄漏到外层。嵌套最多六层，嵌套动作计入每个形态 24 个动作、每条规则 8 个动作的总限制；运行中仍共享 4096 次操作预算。数值变量、文本、升级和保存使用包含嵌套动作的前序顺序。斩杀收益里的 damage_dealt 是刚完成的整个 damage 动作的总伤害；若组内又造成伤害，后续读取其最新结果。
+嵌套组可读取外层绑定，组内新增绑定在离开时释放。嵌套最多六层，子动作计入形态和规则的总数，运行共享 4096 次操作预算。前序槽位先编号父动作，再编号 `on_fatal`，随后编号 `on_shoot`。斩杀收益里的 `damage_dealt` 是最近一次攻击动作的总伤害。
+
+### 愚者
+
+- `wah/cho/ki` 对应哇、啾、叽。原生按开始出牌的历史判断当前回合已经持有的旋律，即时效果会看到本牌的旋律。`{stat:"melody_count"}` 读取不同旋律数，`{stat:"melody",id:"ki"}` 读取叽是否已有（0 或 1）。`melody_gained` 在原生出牌后的钩子中按每种旋律的首次打出触发，携带来源牌、`event_amount:1`，可用 `where.melody` 筛选。
+- `arrow_capacity` 读取总箭位，`arrows_available` 读取可用箭数，`{stat:"impaled_arrows",of:"target"}` 读取目标身上自己的箭数。愚者有原生初始箭位，其他角色可以在射击牌进入进行中的战斗牌堆时获得首个箭位。射击用掉一支箭，`hits` 表示该次攻击的段数，计算结果为零时跳过。瞄准 `aim` 沿用原生攻击修正，拉伸 `stretch` 沿用原生格挡修正，两者都施加给自己。
+- `on_shoot` 在原生射击命令返回成功后运行一次，晚于同一箭攻击的 `on_fatal`，受普通战斗结束规则约束。提前死亡使已发射的箭退回时，原生命令仍可能返回成功；此时斩杀组须由这次箭攻击实际击杀才会执行。
+- `arrow_shot` 只观察实际发射，`arrow_impaled` / `arrow_dislodged` 携带受影响的生物。三种事件的 `event_amount` 都为 1，来源牌可能为空。松脱事件发生在该支箭恢复可用之前。
+- `joy/sadness` 可用作固定来源和 ID 筛选。喜悦可升级，悲伤为保留、不可打出的原生状态，固定来源可创建悲伤。使用 `exhaust.as` 命名消耗结果，再用 `{stat:"result_count",id:"spent"}` 读取同组前序动作实际消耗的张数，未发生消耗时为 0。
+
+完整示例见 [examples/fool-cards.json](../examples/fool-cards.json)。
 
 ### 奥斯提的生成限制
 

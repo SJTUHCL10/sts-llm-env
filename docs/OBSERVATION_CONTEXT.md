@@ -4,7 +4,8 @@
 
 - `hp` / `max_hp` live beside `character` and `gold`. Current run health takes precedence; older captures fall back to player/state health. `combat.player` retains block and powers, without identity or health duplication.
 - `combat.stars` and `combat.orb_capacity` follow `CharacterMechanics.FromRun`: Regent/Defect respectively, native cards from their pools, or Prismatic Gem. Enabled resources remain present even at zero; unavailable fields are omitted.
-- `combat.summary.cards_played` uses `name`, lowercase `type`, `origin`, and `count`, without an ID. Count sums player `CardPlayFinishedEntry` events over the whole combat, keyed internally by card model ID and displayed title. Nonconsecutive plays merge; this is neither play order nor number of copies in the deck. Distinct instances with the same ID/title merge. Upgrades only separate if their displayed title differs.
+- Active Fool mechanics expose `combat.melodies` as the distinct current-turn melodies. Arrow-enabled runs expose `combat.arrow_capacity`, `combat.arrows_available` and `combat.enemies[].impaled_arrows` for the player's own arrows. Empty or zero values represent observed state.
+- Deck, history and played-card entries expose nonempty native `tags`. `combat.summary.cards_played` uses `name`, lowercase `type`, `origin`, and `count`. It counts completed plays across combat by native model ID, displayed title and effective tags.
 - `deck[].enchantment` retains `id` and `amount`, and adds `text` from native `DynamicDescription`, formatted using current amount/variables and stripped of display markup. If localization fails, no text is invented. Older captures without descriptions remain readable.
 
 ## Power IDs
@@ -25,6 +26,8 @@ The executable card protocol supports this subset through explicit aliases in `N
 | `focus` | `FOCUS_POWER` |
 | `vigor` | `VIGOR_POWER` |
 | `thorns` | `THORNS_POWER` |
+| `aim` | `AIM_POWER` |
+| `stretch` | `STRETCH_POWER` |
 | `plating` | `PLATING_POWER` |
 | `intangible` | `INTANGIBLE_POWER` |
 | `artifact` | `ARTIFACT_POWER` |

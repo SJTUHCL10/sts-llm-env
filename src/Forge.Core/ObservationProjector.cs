@@ -20,6 +20,7 @@ public static class ObservationProjector
     private static JsonObject Card(JsonObject card)
     {
         var result = Pick(card, "upgraded", "enchantment", "affliction");
+        if (card["tags"] is JsonArray { Count: > 0 } tags) result["tags"] = tags.DeepClone();
         if (result["enchantment"] is JsonObject enchantment && enchantment.Remove("description", out var enchantmentText)
             && enchantmentText is JsonValue text && text.TryGetValue<string>(out var descriptionText))
             enchantment["text"] = Clean(descriptionText);
@@ -117,6 +118,8 @@ public static class ObservationProjector
                     item["type"] = JsonSerializer.SerializeToNode(card.Type, Wire.Json);
                     item["rarity"] = JsonSerializer.SerializeToNode(card.Rarity, Wire.Json);
                     item["text"] = GeneratedText(card);
+                    string[] tags = card.EffectiveTags.ToArray();
+                    if (tags.Length > 0) item["tags"] = JsonSerializer.SerializeToNode(tags, Wire.Json);
                 }
                 return (JsonNode)item;
             }).ToArray());
@@ -138,8 +141,8 @@ public static class ObservationProjector
             if (!result.ContainsKey(key) && state[key] is { } field) result[key] = field.DeepClone();
         if (state["player_combat"] is JsonObject pcs)
         {
-            foreach (string key in new[] { "energy", "max_energy", "stars", "orb_capacity" })
-                if ((key != "stars" || mechanics.Stars) && (key != "orb_capacity" || mechanics.Defect)
+            foreach (string key in new[] { "energy", "max_energy", "stars", "orb_capacity", "melodies", "arrow_capacity", "arrows_available" })
+                if (mechanics.AllowsStat(key == "melodies" ? "melody_count" : key)
                     && pcs[key] is { } field) combat[key] = field.DeepClone();
             if (mechanics.Defect && pcs["orbs"] is JsonArray orbs && orbs.Count > 0) combat["orbs"] = new JsonArray(orbs.OfType<JsonObject>().Select(o => (JsonNode)Pick(o, "id")).ToArray());
         }
@@ -149,6 +152,7 @@ public static class ObservationProjector
             {
                 var creature = Creature(e["creature"] as JsonObject ?? e);
                 if (e["intents"] is { } intents) creature["intents"] = intents.DeepClone();
+                if (mechanics.Arrows && e["impaled_arrows"] is { } arrows) creature["impaled_arrows"] = arrows.DeepClone();
                 return (JsonNode)creature;
             }).ToArray());
         if (context.CombatSummary is { ValueKind: JsonValueKind.Object } summary)
@@ -181,7 +185,7 @@ public static class ObservationProjector
             if (node is JsonArray array) return new JsonArray(array.Select(Compact).ToArray());
             if (node is not JsonObject obj) return node?.DeepClone();
             if (obj.ContainsKey("hp") && obj.ContainsKey("side")) return Pick(obj, "id", "hp", "block", "alive");
-            if (obj.ContainsKey("rarity") && obj.ContainsKey("cost")) return Pick(obj, "id", "title", "type", "origin");
+            if (obj.ContainsKey("rarity") && obj.ContainsKey("cost")) return Pick(obj, "id", "title", "type", "origin", "tags");
             var result = new JsonObject();
             foreach (var p in obj) if (p.Key is not ("state" or "powers" or "description" or "generated_definition" or "FollowUpState" or "FollowUpStateId")) result[p.Key] = Compact(p.Value);
             return result;
@@ -193,7 +197,7 @@ public static class ObservationProjector
 public sealed class CombatSummary
 {
     private readonly Dictionary<string, int> _events = new();
-    private readonly Dictionary<string, (string Title, string Type, string Origin, int Count)> _plays = new();
+    private readonly Dictionary<string, (string Title, string Type, string Origin, int Count, string[]? Tags)> _plays = new();
     private long _damageDealt, _damageTaken, _blocked, _blockGained, _starsGained, _starsSpent, _energySpent;
     public void Add(JsonElement observation, string character)
     {
@@ -206,11 +210,13 @@ public sealed class CombatSummary
         {
             var card = play.GetProperty("card"); string cardId = card.GetProperty("id").GetString()!;
             string title = card.GetProperty("title").GetString() ?? cardId;
-            string key = cardId + "|" + title;
+            string[]? tags = card.TryGetProperty("tags", out var tagList) && tagList.ValueKind == JsonValueKind.Array && tagList.GetArrayLength() > 0
+                ? tagList.EnumerateArray().Select(tag => tag.GetString()!).ToArray() : null;
+            string key = cardId + "|" + title + "|" + (tags is null ? "" : string.Join(",", tags));
             var old = _plays.GetValueOrDefault(key);
             _plays[key] = (title, card.TryGetProperty("type", out var type) ? type.GetString() ?? "" : "",
                 card.TryGetProperty("origin", out var origin) ? origin.GetString() ?? "native"
-                    : cardId == "NEOW_GENERATED_CARD" ? "generated" : "native", old.Count + 1);
+                    : cardId == "NEOW_GENERATED_CARD" ? "generated" : "native", old.Count + 1, tags);
             if (play.TryGetProperty("resources", out var resources))
             { _starsSpent += Number(resources, "StarsSpent"); _energySpent += Number(resources, "EnergySpent"); }
         }
@@ -230,7 +236,7 @@ public sealed class CombatSummary
     public JsonElement Snapshot(bool complete = false, bool? won = null) => JsonSerializer.SerializeToElement(new
     {
         complete, won, event_counts = _events, cards_played = _plays.Select(p => new
-        { name = p.Value.Title, type = p.Value.Type.ToLowerInvariant(), origin = p.Value.Origin, count = p.Value.Count }).ToArray(),
+        { name = p.Value.Title, type = p.Value.Type.ToLowerInvariant(), origin = p.Value.Origin, count = p.Value.Count, tags = p.Value.Tags }).ToArray(),
         damage_dealt = _damageDealt, damage_taken = _damageTaken, damage_blocked = _blocked, block_gained = _blockGained,
         stars_gained = _starsGained, stars_spent = _starsSpent, energy_spent = _energySpent
     }, Wire.Json);

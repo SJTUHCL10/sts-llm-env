@@ -115,8 +115,6 @@ public static class NativeCardConversion
                     if (!Enum.TryParse(keyword, out ForgeKeyword parsed)) return Unavailable($"协议不能表达原生关键词 {keyword}。");
                     keywords.Add(parsed);
                 }
-                foreach (string tag in native.Tags.Where(t => t is not ("None" or "OstyAttack")))
-                    reasons.Add($"协议不能保留 {tag} 标签，其他牌／遗物按标签识别时不等价。");
                 if (native.Target == "RandomEnemy") reasons.Add("随机敌人效果可表达，但生成卡的 UI TargetType 为 Self，原生为 RandomEnemy。");
                 CardRule[] rules = card.ClassName switch
                 {
@@ -138,10 +136,17 @@ public static class NativeCardConversion
                 reasons.Add("原生能力叠层后单次结算总量，协议保存独立规则实例；多次打出时结算次数／钩子交互可能不同。");
             if (card.ClassName == "InfiniteBlades") reasons.Add("原生 BeforeHandDraw 生成小刀；协议 turn_start 在 AfterPlayerTurnStart 触发，抽牌前后的时序不等价。");
             if (card.ClassName == "DemonForm") reasons.Add("原生 AfterSideTurnStart 增加力量；协议 turn_start 在 AfterPlayerTurnStart 触发，时序不等价。");
+            var nativeTags = card.Forms.Select(form => form.Tags.Select(System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName)
+                .Where(tag => tag != "none").ToHashSet(StringComparer.Ordinal)).ToArray();
+            string[] tags = MechanicCatalog.DeclaredTags.Where(tag => nativeTags.All(set => set.Contains(tag))).ToArray();
             var definition = CardValidator.Validate(new()
             {
-                Name = card.Name, Type = Enum.Parse<ForgeCardType>(card.Type), Rarity = rarity, Forms = forms.ToArray()
+                Name = card.Name, Type = Enum.Parse<ForgeCardType>(card.Type), Rarity = rarity, Forms = forms.ToArray(),
+                Tags = tags.Length == 0 ? null : tags
             });
+            foreach (string tag in nativeTags.SelectMany(set => set).Distinct())
+                if (!definition.EffectiveTags.Contains(tag) || nativeTags.Any(set => !set.Contains(tag)))
+                    reasons.Add($"协议未保留原生标签 {tag} 在两个形态中的分布。");
             return new(reasons.Count == 0 ? NativeConversionStatus.EffectsMapped : NativeConversionStatus.Partial,
                 definition, reasons.Distinct().ToArray());
         }
@@ -155,8 +160,8 @@ public static class NativeCardConversion
         ["Afterimage"] = "原生余像在 BeforeCardPlayed 快照层数，AfterCardPlayed 按快照结算；协议只有打出后的事件，无法准确保留叠加及自身打出时序。",
         ["Darkness"] = "需要按 DarkOrb 类型筛选球并触发被动；协议只能首球／末球／全部球。",
         ["Flatten"] = "卡进入战斗或奥斯提攻击后自行降费；协议缺少未打出卡的这些监听及奥斯提本回合攻击历史。",
-        ["Shiv"] = "原生小刀根据 FanOfKnivesPower 改变攻击目标；协议无法查询此状态，也不能保留 Shiv 标签。可生成原生小刀，但不能完整定义它。",
-        ["PerfectedStrike"] = "需要统计带 Strike 标签的所有战斗牌；协议没有该标签筛选及跨牌堆计数。",
+        ["Shiv"] = "原生小刀根据 FanOfKnivesPower 改变攻击目标；协议无法查询此状态。可生成原生小刀。",
+        ["PerfectedStrike"] = "需要统计带 Strike 标签的所有战斗牌；协议缺少跨牌堆计数。",
         ["DarkEmbrace"] = "原生为虚无消耗延迟抽牌到回合末弃牌流程之后；协议无法区分 causedByEthereal 并保留该延迟结算。",
         ["MachineLearning"] = "原生修改回合抽牌数量，而不是额外执行 draw；协议没有 ModifyHandDraw 拦截点。"
     };

@@ -82,7 +82,7 @@ public sealed class GenerationSession : IDisposable
                 _ready = _ready.Concat(cards).DistinctBy(CandidatePool.Fingerprint).ToArray();
             }
             _audit("generation_ready", new { card_protocol = MechanicCatalog.ProtocolVersion, revision, context.TotalEvents, elapsed_ms = timer.ElapsedMilliseconds, cards,
-                card_texts = cards.Select(card => card.Forms.Select(form => CardText.Render(form, true, cardType: card.Type)).ToArray()).ToArray() });
+                card_texts = cards.Select(card => new[] { CardText.Render(card, true), CardText.Render(card, true, upgraded: true) }).ToArray() });
         }
         catch (Exception ex)
         {

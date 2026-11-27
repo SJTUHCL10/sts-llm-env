@@ -5,6 +5,7 @@ using System.Text.Json;
 using Forge.Core;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Combat.History;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -140,11 +141,13 @@ internal sealed class StateCapture
                 turn = pcs.TurnNumber, phase = pcs.Phase.ToString(), energy = pcs.Energy, max_energy = pcs.MaxEnergy,
                 stars = pcs.Stars, other_resources = Scalars(pcs),
                 orb_capacity = pcs.OrbQueue.Capacity,
+                melodies = NativeMechanics.Melodies.Where(melody => MelodyCmd.PlayedThisTurn(player, melody.Tag)).Select(melody => melody.Id).ToArray(),
+                arrow_capacity = pcs.Arrows.Count, arrows_available = pcs.AvailableArrowCount,
                 orbs = pcs.OrbQueue.Orbs.Select(o => new { id = o.Id.Entry, state = Scalars(o) }).ToArray(),
                 piles = pcs.AllPiles.Select(p => new { pile = p.Type.ToString(), cards = p.Cards.Select(Card).ToArray() }).ToArray()
             },
             allies = combat.Allies.Where(c => c != player.Creature).Select(Creature).ToArray(),
-            enemies = combat.Enemies.Select(Enemy).ToArray()
+            enemies = combat.Enemies.Select(enemy => Enemy(enemy, player)).ToArray()
         };
     }
 
@@ -157,6 +160,7 @@ internal sealed class StateCapture
         star_cost = card.CanonicalStarCost, current_star_cost = Safe(() => card.GetStarCostWithModifiers()),
         star_x_cost = card.HasStarCostX, x_cost = card.EnergyCost.CostsX, upgraded = card.IsUpgraded, upgrade_level = card.CurrentUpgradeLevel,
         target = card.TargetType.ToString(), keywords = card.Keywords.Select(k => k.ToString()).ToArray(),
+        tags = card.Tags.Select(NativeMechanics.TagId).Order(StringComparer.Ordinal).ToArray(),
         variables = card.DynamicVars.ToDictionary(v => v.Key, v => new { base_value = v.Value.BaseValue, preview = v.Value.PreviewValue }),
         description = Safe(() => card.GetDescriptionForPile(card.Pile?.Type ?? PileType.Deck)),
         enchantment = card.Enchantment is { } en ? new { id = en.Id.Entry, en.Amount,
@@ -184,9 +188,10 @@ internal sealed class StateCapture
         powers = creature.Powers.Select(p => new { id = p.Id.Entry, p.Amount, state = Scalars(p) }).ToArray()
     };
 
-    private object Enemy(Creature enemy) => new
+    private object Enemy(Creature enemy, Player player) => new
     {
         creature = Creature(enemy), move = Safe(() => enemy.Monster?.NextMove?.Id),
+        impaled_arrows = NativeMechanics.ImpaledArrows(enemy, player),
         intents = Safe(() => enemy.Monster?.NextMove?.Intents.Select(i => new
         {
             type = i.IntentType.ToString(),

@@ -14,7 +14,9 @@ internal static class GeneratedEffectPreview
         && card.Owner?.PlayerCombatState is not null && card.Pile?.Type is PileType.Hand or PileType.Play;
     // Listener rewards come from a power, even when a Skill installed the listener.
     internal static ValueProp BlockProps(bool triggered) => triggered ? ValueProp.Unpowered : ValueProp.Move;
-    internal static ValueProp DamageProps(CardEffect effect) => ValueProp.Move;
+    internal static ValueProp DamageProps(CardEffect effect) => effect.Kind == EffectKind.ShootArrow ? ValueProp.Move | ValueProp.FromArrow : ValueProp.Move;
+    internal static bool NeedsActionResult(NumberExpression? number) => number is not null && (number.Stat == "result_count"
+        || (number.Add ?? number.Sub ?? number.Mul ?? number.Div)?.Any(NeedsActionResult) == true);
     internal static decimal EnchantBlock(NeowGeneratedCard card, decimal amount)
     {
         if (card.Enchantment is { } enchantment) { amount += enchantment.EnchantBlockAdditive(amount); amount *= enchantment.EnchantBlockMultiplicative(amount); }
@@ -22,9 +24,9 @@ internal static class GeneratedEffectPreview
     }
     internal static decimal Modify(NeowGeneratedCard card, CardEffect effect, decimal amount, Creature? target, CardPreviewMode mode, bool hooks, bool triggered)
     {
-        if (effect.Kind == EffectKind.Damage)
+        if (effect.Kind is EffectKind.Damage or EffectKind.ShootArrow)
         {
-            var props = !triggered && card.Type == CardType.Attack ? ValueProp.Move : ValueProp.Unpowered;
+            var props = !triggered && card.Type == CardType.Attack ? DamageProps(effect) : ValueProp.Unpowered;
             var dealer = effect.Actor == "osty" ? card.Owner?.Osty : card.Owner?.Creature;
             if (!hooks && !triggered && card.Enchantment is { } enchantment)
             { amount += enchantment.EnchantDamageAdditive(amount, props); amount *= enchantment.EnchantDamageMultiplicative(amount, props); }
@@ -46,7 +48,7 @@ internal static class GeneratedEffectPreview
         return effect.Kind switch
         {
             EffectKind.Draw => decimal.Ceiling(Math.Max(0, amount)),
-            EffectKind.Forge or EffectKind.Channel or EffectKind.SetCost => EffectRules.Count(amount),
+            EffectKind.Forge or EffectKind.Channel or EffectKind.SetCost or EffectKind.GainArrowSlots => EffectRules.Count(amount),
             EffectKind.OrbSlots => EffectRules.Integer(amount),
             EffectKind.ApplyPower => amount,
             _ => Math.Max(0, amount)
@@ -68,6 +70,7 @@ internal static class GeneratedEffectPreview
         var state = owner.PlayerCombatState!;
         int hand = PileType.Hand.GetPile(owner).Cards.Count, stars = state.Stars, energy = state.Energy;
         int gold = owner.Gold;
+        int arrowCapacity = state.Arrows.Count, arrowsAvailable = state.AvailableArrowCount;
         decimal hp = owner.Creature.CurrentHp, maxHp = owner.Creature.MaxHp;
         decimal block = owner.Creature.Block;
         bool inHand = card.Pile?.Type == PileType.Hand;
@@ -75,10 +78,15 @@ internal static class GeneratedEffectPreview
         int paidStars = card.HasStarCostX ? stars : Math.Min(stars, Math.Max(0, card.GetStarCostWithModifiers()));
         if (inHand) { hand--; stars -= paidStars; energy -= paidEnergy; }
         var context = new GeneratedExecutionContext(card, new MegaCrit.Sts2.Core.GameActions.Multiplayer.BlockingPlayerChoiceContext());
+        bool HasMelody(CardTag tag) => (inHand && card.Tags.Contains(tag))
+            || owner.Creature.CombatState is not null && MelodyCmd.PlayedThisTurn(owner, tag);
         decimal Read(NumberExpression n) => n.Stat switch
         {
             "hand_size" => hand, "stars" => stars, "energy" => energy,
             "gold" => gold,
+            "melody_count" => NativeMechanics.Melodies.Count(melody => HasMelody(melody.Tag)),
+            "melody" => HasMelody(NativeMechanics.Tag(n.Id!)) ? 1 : 0,
+            "arrow_capacity" => arrowCapacity, "arrows_available" => arrowsAvailable,
             "hp" when n.Of is null or "self" => hp,
             "max_hp" when n.Of is null or "self" => maxHp,
             "paid_energy" => paidEnergy, "paid_stars" => paidStars,
@@ -106,6 +114,10 @@ internal static class GeneratedEffectPreview
                         case EffectKind.Block when preceding.Target?.Ref is null or "self": block = Math.Min(999999999m, block + decimal.Floor(Modify(card, preceding, amount, target, mode, true, false))); break;
                         case EffectKind.GainStars: stars = (int)Math.Min(int.MaxValue, stars + amount); break;
                         case EffectKind.GainEnergy: energy = (int)Math.Min(999999999m, energy + amount); break;
+                        case EffectKind.GainArrowSlots:
+                            int gainedSlots = Math.Min(4096, EffectRules.Count(amount));
+                            arrowCapacity += gainedSlots; arrowsAvailable += gainedSlots;
+                            break;
                         case EffectKind.GainGold:
                             decimal gained = Hook.ModifyGoldGained(owner.RunState, card.CombatState, amount, owner, out _);
                             gold += EffectRules.Count(gained);

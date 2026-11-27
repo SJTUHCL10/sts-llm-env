@@ -40,10 +40,15 @@ public sealed class CandidatePool
         }
     }
 
-    public static string Fingerprint(CardDefinition card) => AtomicStore.Key(Wire.Encode(card with { Name = "", Flavor = "" }));
+    public static string Fingerprint(CardDefinition card) => AtomicStore.Key(Wire.Encode(card with
+    {
+        Name = "", Flavor = "", Tags = card.Tags is { Length: > 0 } tags ? tags.Order(StringComparer.Ordinal).ToArray() : null
+    }));
     private static string Shape(CardDefinition card) => $"{card.Type}|{card.Forms[0].Cost.Energy}|{card.Forms[0].Cost.Stars}|"
+        + string.Join(",", card.EffectiveTags.Order(StringComparer.Ordinal)) + "|"
         + string.Join(",", card.Forms.SelectMany(f => f.Listeners).Select(r => $"{r.Trigger.Event}/{Wire.Encode(r.Trigger.Filter)}/{Wire.Encode(r.Trigger.Where)}/{r.Lifetime}/{Wire.Encode(r.Trigger.Occurrence)}")) + "|"
-        + string.Join(",", card.Forms.SelectMany(f => f.AllEffects).Select(e => $"{e.Kind}/{e.Power}/{e.Actor}/{e.Target?.Ref}/{e.Target?.Pile}/{e.Card?.Id}/{e.Card?.Pool}/{e.Orb}"));
+        + string.Join(",", card.Forms.SelectMany(f => f.AllEffects).Select(e => $"{e.Kind}/{e.Power}/{e.Actor}/{e.Target?.Ref}/{e.Target?.Pile}/{e.Card?.Id}/{e.Card?.Pool}/{e.Orb}"
+            + (e.Kind == EffectKind.ShootArrow ? $"/{Wire.Encode(e.Hits ?? (NumberExpression)1)}" : "")));
     private static T Copy<T>(T value) => Wire.Decode<T>(Wire.Encode(value));
     public GeneratedCandidate[] History()
     {

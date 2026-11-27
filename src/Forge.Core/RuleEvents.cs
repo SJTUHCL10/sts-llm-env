@@ -12,6 +12,7 @@ public sealed record EventFilter
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PowerType { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Temporary { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Orb { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Melody { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Attack { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? OwnTurn { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? FromHandDraw { get; init; }
@@ -31,6 +32,7 @@ public sealed record RuleEventFacts
     public string? PowerType { get; init; }
     public bool? Temporary { get; init; }
     public string? Orb { get; init; }
+    public string? Melody { get; init; }
     public bool? Attack { get; init; }
     public bool? OwnTurn { get; init; }
     public bool? FromHandDraw { get; init; }
@@ -42,8 +44,9 @@ public sealed record RuleEventFacts
 public static class RuleEvents
 {
     public static bool IsCardEvent(RuleEvent e) => e is >= RuleEvent.CardPlayed and <= RuleEvent.CardGenerated;
+    public static bool IsArrowEvent(RuleEvent e) => e is RuleEvent.ArrowShot or RuleEvent.ArrowImpaled or RuleEvent.ArrowDislodged;
     public static bool CarriesCard(RuleEvent e) => IsCardEvent(e) || e is RuleEvent.DamageReceived
-        or RuleEvent.BlockGained or RuleEvent.DamageGiven or RuleEvent.PowerAmountChanged or RuleEvent.Forged;
+        or RuleEvent.BlockGained or RuleEvent.DamageGiven or RuleEvent.PowerAmountChanged or RuleEvent.Forged or RuleEvent.MelodyGained || IsArrowEvent(e);
     public static bool CarriesResources(RuleEvent e) => e == RuleEvent.CardPlayed;
     public static bool MatchesRelation(string filter, string? relation) => filter == "any" ? relation is not null
         : filter == "self_or_osty" ? relation is "self" or "osty" : filter == relation;
@@ -56,6 +59,7 @@ public static class RuleEvents
         && (filter.PowerType is null || filter.PowerType == facts.PowerType)
         && (filter.Temporary is null || filter.Temporary == facts.Temporary)
         && (filter.Orb is null || filter.Orb == facts.Orb)
+        && (filter.Melody is null || filter.Melody == facts.Melody)
         && (filter.Attack is null || filter.Attack == facts.Attack)
         && (filter.OwnTurn is null || filter.OwnTurn == facts.OwnTurn)
         && (filter.FromHandDraw is null || filter.FromHandDraw == facts.FromHandDraw)
@@ -79,6 +83,8 @@ public static class RuleEvents
         Require(w.Power is null && w.PowerType is null && w.Temporary is null || trigger.Event == RuleEvent.PowerAmountChanged, "Power filters require power_amount_changed.");
         Require(w.Orb is null || MechanicCatalog.Orbs.Contains(w.Orb) && w.Orb != "random"
             && trigger.Event is RuleEvent.OrbChanneled or RuleEvent.OrbEvoked, "Orb filter requires an orb event and concrete type.");
+        Require(w.Melody is null || trigger.Event == RuleEvent.MelodyGained && MechanicCatalog.Melodies.Contains(w.Melody), "Melody filter requires melody_gained and wah, cho or ki.");
+        Require(w.Target is null || trigger.Event is not (RuleEvent.ArrowShot or RuleEvent.MelodyGained), "This event has no affected creature.");
         Require(w.Attack is null || trigger.Event is RuleEvent.DamageGiven or RuleEvent.DamageReceived, "Attack filter requires a damage event.");
         Require(w.FromHandDraw is null || trigger.Event == RuleEvent.CardDrawn, "Draw origin requires card_drawn.");
         Require(w.CausedByEthereal is null || trigger.Event == RuleEvent.CardExhausted, "Exhaust cause requires card_exhausted.");

@@ -68,21 +68,24 @@ public sealed class NeowGeneratedCard : CardModel
     public override string PortraitPath => MissingPortraitPath;
     public override string BetaPortraitPath => PortraitPath;
     public override IEnumerable<CardKeyword> CanonicalKeywords => ActiveForm.Tags.Select(NativeKeyword);
-    protected override HashSet<CardTag> CanonicalTags => ActiveForm.AllEffects.Any(e => e.Actor == "osty") ? [CardTag.OstyAttack] : [];
+    protected override HashSet<CardTag> CanonicalTags => _definition.EffectiveTags.Select(NativeMechanics.Tag).ToHashSet();
+    protected override bool ShouldGlowRedInternal => ActiveForm.Shoots && Owner is { } player && !ArrowCmd.PlayerHasAnyArrows(player);
     internal static CardKeyword NativeKeyword(ForgeKeyword keyword) => Enum.Parse<CardKeyword>(keyword.ToString());
     protected override IEnumerable<DynamicVar> CanonicalVars => CreateVars();
     private IEnumerable<DynamicVar> CreateVars()
     {
-        for (int i = 0; i < ActiveForm.AllEffects.Length; i++)
+        var effects = ActiveForm.AllEffects;
+        for (int i = 0; i < effects.Length; i++)
         {
-            var e = ActiveForm.AllEffects[i];
+            var e = effects[i];
             yield return e.Kind switch
             {
-                EffectKind.Damage => (DynamicVar)new GeneratedDamageVar($"E{i}", e.Amount?.Value ?? 0, e, i),
+                EffectKind.Damage or EffectKind.ShootArrow => (DynamicVar)new GeneratedDamageVar($"E{i}", e.Amount?.Value ?? 0, e, i),
                 EffectKind.Block => new GeneratedBlockVar($"E{i}", e.Amount?.Value ?? 0, i, i >= ActiveForm.ImmediateEffects.Length),
                 _ => new GeneratedAmountVar($"E{i}", e.Amount?.Value ?? 0, i)
             };
-            if (e.Kind is EffectKind.CreateCard or EffectKind.Copy) yield return new GeneratedCountVar($"C{i}", e.Count, i);
+            if (e.Kind is EffectKind.CreateCard or EffectKind.Copy || e.Count is not null) yield return new GeneratedCountVar($"C{i}", e.Count, i);
+            if (e.Hits is not null) yield return new GeneratedCountVar($"H{i}", e.Hits, i);
             if (e.Repeat is not null) yield return new GeneratedCountVar($"R{i}", e.Repeat, i);
             if (e.Target?.Pile is not null && e.Target.Pick is not (SelectionMode.All or SelectionMode.Any)) yield return new GeneratedCountVar($"T{i}", e.Target.Count, i);
         }
@@ -91,7 +94,7 @@ public sealed class NeowGeneratedCard : CardModel
     }
     internal static NumberExpression? NumericSlot(CardEffect effect, char slot) => slot switch
     {
-        'C' => effect.Count, 'R' => effect.Repeat, 'T' => effect.Target?.Count, _ => effect.Amount
+        'C' => effect.Count, 'R' => effect.Repeat, 'T' => effect.Target?.Count, 'H' => effect.Hits, _ => effect.Amount
     };
     private bool ChangedNumericSlot(string name)
     {
@@ -136,10 +139,33 @@ public sealed class NeowGeneratedCard : CardModel
         if (form.AllEffects.Any(e => e.Kind == EffectKind.Forge) || form.Listeners.Any(r => r.Trigger.Event == RuleEvent.Forged)) foreach (var tip in HoverTipFactory.FromForge()) yield return tip;
         if (form.AllEffects.Any(e => e.Kind == EffectKind.Summon)) yield return HoverTipFactory.Static(StaticHoverTip.SummonStatic);
         if (form.AllEffects.Any(e => e.OnFatal is not null)) yield return HoverTipFactory.Static(StaticHoverTip.Fatal);
+        if (form.AllEffects.Any(e => e.Kind == EffectKind.DislodgeArrow)
+            || form.Listeners.Any(r => r.Trigger.Event is RuleEvent.ArrowImpaled or RuleEvent.ArrowDislodged))
+            yield return HoverTipFactory.FromPower<MegaCrit.Sts2.Core.Models.Powers.ImpaledPower>();
+        foreach (var (id, tag) in NativeMechanics.Melodies)
+            if (form.Listeners.Any(rule => rule.Trigger.Where?.Melody == id)) yield return MelodyTip(tag);
     }
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => EffectHoverTips(ActiveForm);
+    private static IHoverTip MelodyTip(CardTag tag) => HoverTipFactory.Static(tag switch
+    {
+        CardTag.Wah => StaticHoverTip.WahMelody, CardTag.Cho => StaticHoverTip.ChoMelody, _ => StaticHoverTip.KiMelody
+    });
+    protected override IEnumerable<IHoverTip> ExtraHoverTips
+    {
+        get
+        {
+            foreach (var tip in EffectHoverTips(ActiveForm)) yield return tip;
+            if (ActiveForm.Shoots || ActiveForm.AllEffects.Any(e => e.Kind == EffectKind.GainArrowSlots)
+                || ActiveForm.Listeners.Any(r => r.Trigger.Event == RuleEvent.ArrowShot))
+                yield return ArrowHoverTip;
+            foreach (var (id, tag) in NativeMechanics.Melodies)
+                if (Tags.Contains(tag) && !ActiveForm.Listeners.Any(rule => rule.Trigger.Where?.Melody == id))
+                    yield return MelodyTip(tag);
+        }
+    }
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
+        foreach (var (_, tag) in NativeMechanics.Melodies)
+            if (Tags.Contains(tag)) await MelodyCmd.PlayMelodyVfx(Owner.Creature, tag);
         var context = new GeneratedExecutionContext(this, choiceContext, cardPlay);
         await GeneratedEffectExecutor.ExecuteGroup(context, ActiveForm.Immediate, 0);
         if (ActiveForm.Listeners.Length > 0 && !MegaCrit.Sts2.Core.Combat.CombatManager.Instance.IsEnding)
@@ -183,21 +209,21 @@ public sealed class NeowGeneratedCard : CardModel
 
         string text = CardText.Render(form, chinese, Amount, _definition.Type, Resource, Quantity,
             limit: (i, _) => $"{{L{i}:diff()}}",
-            upgradeBaseline: IsUpgraded && _upgradePreviewDepth > 0 ? _definition.Forms[0] : null);
+            upgradeBaseline: IsUpgraded && _upgradePreviewDepth > 0 ? _definition.Forms[0] : null, cardTags: _definition.Tags);
         for (int i = 0; i < effects.Length; i++)
         {
             var effect = effects[i];
-            if (!(IsFormula(effect.Amount) || IsFormula(effect.Repeat) || IsFormula(effect.Count) || IsFormula(effect.Target?.Count))
-                || !GeneratedEffectPreview.CanResolve(this, i)) continue;
+            var numbers = new[] { effect.Amount, effect.Repeat, effect.Count, effect.Hits, effect.Target?.Count };
+            if (!numbers.Any(IsFormula) || numbers.Any(GeneratedEffectPreview.NeedsActionResult) || !GeneratedEffectPreview.CanResolve(this, i)) continue;
             int index = i;
-            string result = CardText.RenderEffect(effect with { OnFatal = null }, chinese, ResolvedAmount(effect, index), Resource, form.Cost,
+            string result = CardText.RenderEffect(effect with { OnFatal = null, OnShoot = null }, chinese, ResolvedAmount(effect, index), Resource, form.Cost,
                 numeric: (slot, _, _) => ResolvedQuantity(index, slot), showResolvedAmount: true).TrimEnd('。', '.');
             text += chinese ? $"\n（{result}）" : $"\n({result})";
         }
         return text;
     }
     private static bool IsFormula(NumberExpression? value) => value is { Value: null };
-    private static char QuantitySlot(string slot) => slot == "count" ? 'C' : slot == "repeat" ? 'R' : 'T';
+    private static char QuantitySlot(string slot) => slot switch { "count" => 'C', "repeat" => 'R', "hits" => 'H', _ => 'T' };
     private static string ResolvedQuantity(int i, string slot) => $"{{{QuantitySlot(slot)}{i}:diff()}}";
     private string ResolvedAmount(CardEffect effect, int index) => effect.Kind switch
     {

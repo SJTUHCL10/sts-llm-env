@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
+using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.ValueProps;
 namespace Forge.Mod;
@@ -38,6 +39,7 @@ internal sealed class GeneratedExecutionContext
     internal int PaidEnergy { get; init; }
     internal int PaidStars { get; init; }
     internal Dictionary<string, CardModel[]> Selections { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, int> Results { get; } = new(StringComparer.Ordinal);
     internal GeneratedExecutionContext(NeowGeneratedCard source, PlayerChoiceContext choice, CardPlay? play = null, decimal[]? amounts = null)
     {
         Source = source; EffectSource = source; Choice = choice; Play = play;
@@ -61,6 +63,11 @@ internal sealed class GeneratedExecutionContext
             "hand_size" => PileType.Hand.GetPile(owner).Cards.Count, "draw_size" => PileType.Draw.GetPile(owner).Cards.Count,
             "discard_size" => PileType.Discard.GetPile(owner).Cards.Count, "exhaust_size" => PileType.Exhaust.GetPile(owner).Cards.Count,
             "orb_count" => owner.PlayerCombatState?.OrbQueue.Orbs.Count ?? 0, "orb_capacity" => owner.PlayerCombatState?.OrbQueue.Capacity ?? 0,
+            "melody_count" => owner.Creature.CombatState is null ? 0 : MelodyCmd.MelodiesThisTurn(owner),
+            "melody" => owner.Creature.CombatState is not null && MelodyCmd.PlayedThisTurn(owner, NativeMechanics.Tag(n.Id!)) ? 1 : 0,
+            "arrow_capacity" => owner.PlayerCombatState?.Arrows.Count ?? 0, "arrows_available" => ArrowCmd.GetAvailableArrowCount(owner),
+            "impaled_arrows" => NativeMechanics.ImpaledArrows(creature, owner),
+            "result_count" => Results.GetValueOrDefault(n.Id!),
             "paid_energy" => PaidEnergy, "paid_stars" => PaidStars, "event_amount" => EventAmount, "damage_dealt" => DamageDealt,
             "event_total_damage" => EventTotalDamage, "event_unblocked_damage" => EventUnblockedDamage,
             "event_paid_energy" => EventPaidEnergy, "event_paid_stars" => EventPaidStars, "event_target_count" => EventTargets.Length,
@@ -91,6 +98,7 @@ internal static class GeneratedEffectExecutor
             for (int i = 0; i < effects.Length; i++)
             {
                 var effect = effects[i];
+                if (effect.Kind == EffectKind.Exhaust && effect.As is { } result) context.Results[result] = 0;
                 int repetitions = context.Count(effect.Repeat);
                 for (int r = 0; r < repetitions; r++)
                 {
@@ -138,7 +146,11 @@ internal static class GeneratedEffectExecutor
                 if (card.CombatState != combat) continue;
                 switch (e.Kind)
                 {
-                    case EffectKind.Exhaust: await CardCmd.Exhaust(c.Choice, card); break;
+                    case EffectKind.Exhaust:
+                        if (e.As is not null && card.Pile?.Type == PileType.Exhaust) break;
+                        var exhausted = await CardCmd.Exhaust(c.Choice, card);
+                        if (e.As is { } result && exhausted is { success: true, targetPile: PileType.Exhaust }) c.Results[result]++;
+                        break;
                     case EffectKind.Move: await CardPileCmd.Add(card, NativeMechanics.Pile(e.To!.Value), Position(e)); break;
                     case EffectKind.Upgrade: if (card.IsUpgradable) CardCmd.Upgrade(card); break;
                     case EffectKind.Copy:
@@ -194,6 +206,13 @@ internal static class GeneratedEffectExecutor
             await ExecuteDamage(c, e, index, targets);
             return;
         }
+        if (e.Kind == EffectKind.ShootArrow)
+        {
+            if (targets.FirstOrDefault() is { } target && c.Matches(e.Condition, target))
+                await ShootArrow(c, e, index, target);
+            else c.DamageDealt = 0;
+            return;
+        }
         foreach (var target in targets)
         {
             if (!target.IsAlive || !c.Matches(e.Condition, target)) continue;
@@ -215,6 +234,18 @@ internal static class GeneratedEffectExecutor
                     for (int n = 0, count = EffectRules.Count(amount); n < count; n++) { Step(); await NativeMechanics.Channel(c.Choice, owner, e.Orb!); }
                     break;
                 case EffectKind.OrbSlots: if (amount >= 0) await OrbCmd.AddSlots(owner, EffectRules.Integer(amount)); else OrbCmd.RemoveSlots(owner, -EffectRules.Integer(amount)); break;
+                case EffectKind.GainArrowSlots:
+                    for (int n = 0, count = EffectRules.Count(amount); n < count; n++) { Step(); ArrowCmd.GainArrowSlot(owner); }
+                    break;
+                case EffectKind.DislodgeArrow:
+                    if (target.Side == owner.Creature.Side) break;
+                    int arrows = Math.Min(NativeMechanics.ImpaledArrows(target, owner), EffectRules.Count(c.Number(e.Count, int.MaxValue, target)));
+                    for (int n = 0; n < arrows && target.IsAlive && NativeMechanics.ImpaledArrows(target, owner) > 0; n++)
+                    {
+                        Step();
+                        await ArrowCmd.DislodgeArrow(target, owner, c.Choice, source);
+                    }
+                    break;
                 case EffectKind.Heal: await CreatureCmd.Heal(target, amount); break;
                 case EffectKind.LoseHp: await CreatureCmd.Damage(c.Choice, target, amount, ValueProp.Unblockable | ValueProp.Unpowered, owner.Creature, source, c.Play); break;
                 case EffectKind.GainMaxHp: await CreatureCmd.GainMaxHp(target, amount); break;
@@ -250,16 +281,43 @@ internal static class GeneratedEffectExecutor
                 results.AddRange(await Damage(c, e, Math.Max(0, c.Amount(e, index, target)), target));
             }
         c.DamageDealt = checked((int)results.Sum(r => r.TotalDamage));
-        if (e.OnFatal is not { } fatal || !ShouldTriggerFatal(results, eligible)) return;
+        if (e.OnFatal is { } fatal && ShouldTriggerFatal(results, eligible))
+            await ExecuteBranch(c, fatal, index + 1, resolvingFatal: true);
+    }
+    private static async Task ShootArrow(GeneratedExecutionContext c, CardEffect effect, int index, Creature target)
+    {
+        c.DamageDealt = 0;
+        int hits = EffectRules.Count(c.Number(effect.Hits, 1, target));
+        if (hits == 0) return;
+        for (int i = 0; i < hits; i++) Step();
+        var owner = c.Source.Owner;
+        bool fatalEligible = effect.OnFatal is not null && target.Powers.All(power => power.ShouldOwnerDeathTriggerFatal());
+        var command = DamageCmd.Attack(Math.Max(0, c.Amount(effect, index, target))).FromArrow().FromCard(c.Source, c.Play)
+            .WithHitCount(hits).OnlyPlayAnimOnce().Targeting(target)
+            .WithAttackerAnim(Fool.GetShootBowAnimIfApplicable(owner.Character), Fool.GetShootBowDelayIfApplicable(owner.Character))
+            .WithAttackerFx(null, "event:/sfx/characters/fool/fool_shot").WithHitFx("vfx/vfx_attack_slash");
+        if (!await ArrowCmd.ShootArrowAtTarget(target, owner, command, c.Choice)) return;
+        var results = command.Results.SelectMany(hit => hit).ToArray();
+        c.DamageDealt = results.Sum(result => result.TotalDamage);
+        if (effect.OnFatal is { } fatal && fatalEligible && results.Any(result => result.Receiver == target && result.WasTargetKilled))
+            await ExecuteBranch(c, fatal, index + 1, resolvingFatal: true);
+        if (effect.OnShoot is { } shot)
+            await ExecuteBranch(c, shot, index + 1 + CardEffect.Flatten(effect.OnFatal ?? []).Count(), resolvingFatal: false);
+    }
+    private static async Task ExecuteBranch(GeneratedExecutionContext c, CardEffect[] effects, int offset, bool resolvingFatal)
+    {
         bool previous = c.ResolvingFatal;
         var selections = c.Selections.ToArray();
-        c.ResolvingFatal = true;
-        try { await ExecuteGroup(c, fatal, index + 1); }
+        var results = c.Results.ToArray();
+        c.ResolvingFatal |= resolvingFatal;
+        try { await ExecuteGroup(c, effects, offset); }
         finally
         {
             c.ResolvingFatal = previous;
             c.Selections.Clear();
             foreach (var (name, cards) in selections) c.Selections[name] = cards;
+            c.Results.Clear();
+            foreach (var (name, count) in results) c.Results[name] = count;
         }
     }
     private static async Task<IReadOnlyList<DamageResult>> Damage(GeneratedExecutionContext c, CardEffect e, decimal amount, Creature? target, bool all = false)

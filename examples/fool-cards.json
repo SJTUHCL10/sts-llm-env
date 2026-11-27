@@ -1,0 +1,49 @@
+{
+  "cards": [
+    {
+      "name": "弦上回声",
+      "type": "attack",
+      "rarity": "uncommon",
+      "tags": ["wah", "cho"],
+      "forms": [
+        {"cost":{"energy":1},"effects":[
+          {"kind":"shoot_arrow","target":"enemy","amount":5,"hits":2,"on_shoot":[{"kind":"draw","amount":1}],"on_fatal":[{"kind":"gain_gold","amount":4}]}
+        ]},
+        {"cost":{"energy":1},"effects":[
+          {"kind":"shoot_arrow","target":"enemy","amount":6,"hits":2,"on_shoot":[{"kind":"draw","amount":1}],"on_fatal":[{"kind":"gain_gold","amount":6}]}
+        ]}
+      ]
+    },
+    {
+      "name": "回音拾遗",
+      "type": "power",
+      "rarity": "uncommon",
+      "forms": [
+        {"cost":{"energy":2},"effects":[{"kind":"gain_arrow_slots","amount":1}],"rules":[
+          {"trigger":{"event":"melody_gained","where":{"melody":"ki"}},"effects":[{"kind":"dislodge_arrow","target":"all_enemies","count":1}]}
+        ]},
+        {"cost":{"energy":1},"effects":[{"kind":"gain_arrow_slots","amount":1}],"rules":[
+          {"trigger":{"event":"melody_gained","where":{"melody":"ki"}},"effects":[{"kind":"dislodge_arrow","target":"all_enemies","count":1}]}
+        ]}
+      ]
+    },
+    {
+      "name": "散去的阴霾",
+      "type": "skill",
+      "rarity": "uncommon",
+      "tags": ["ki"],
+      "forms": [
+        {"cost":{"energy":1},"effects":[
+          {"kind":"exhaust","target":{"pile":"hand","pick":"all","filter":{"id":"sadness"}},"as":"spent"},
+          {"kind":"draw","amount":{"stat":"result_count","id":"spent"}},
+          {"kind":"create_card","card":{"id":"joy"},"to":"discard"}
+        ]},
+        {"cost":{"energy":1},"effects":[
+          {"kind":"exhaust","target":{"pile":"hand","pick":"all","filter":{"id":"sadness"}},"as":"spent"},
+          {"kind":"draw","amount":{"add":[{"stat":"result_count","id":"spent"},1]}},
+          {"kind":"create_card","card":{"id":"joy","upgraded":true},"to":"discard"}
+        ]}
+      ]
+    }
+  ]
+}

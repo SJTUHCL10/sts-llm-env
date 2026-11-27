@@ -57,7 +57,7 @@ history 按生成先后顺序取最新 k 张，再按从旧到新输出；k 为 
 
 ## 输出
 
-只返回 `{"cards":[...]}`，张数必须等于 REQUESTED_COUNT。每张卡包含 name/type/rarity/forms，可选 flavor；恰好两个完整形态，基础形态和升级形态。结构见 [CARD_PROGRAM.md](CARD_PROGRAM.md)。不要求模型回传请求标识、协议版本或元信息。
+只返回 `{"cards":[...]}`，张数必须等于 REQUESTED_COUNT。每张卡包含 name/type/rarity/forms，可选 tags 和 flavor。基础与升级使用同一套卡牌标签，各自声明费用、关键词、动作和规则。结构见 [CARD_PROGRAM.md](CARD_PROGRAM.md)。
 
 传输兼容 Chat Completions 的 OpenAI-compatible 服务，可接受单层 Markdown JSON 围栏。拒绝截断响应、未知字段、无效结构、错误张数及当前角色不允许的机制。整批通过校验后发布；描述由协议渲染，不能携带脚本或任意原生类型名。
 
@@ -65,7 +65,7 @@ history 按生成先后顺序取最新 k 张，再按从旧到新输出；k 为 
 
 ## 客户端元信息与审计
 
-请求修订号、combat_key、协议版本、耗时、候选 ID 等保留在客户端会话和审计中，不进入模型设计数据。generation_request/generation_ready 使用 card_protocol:9；候选池使用自己的 schema_version 和 card_protocol。候选池仅接受当前 v9 协议，旧版本不迁移。卡牌的内部实例标识服务于原生保存与规则引用，不由 LLM 生成。
+请求修订号、combat_key、协议版本、耗时、候选 ID 等保留在客户端会话和审计中。generation_request/generation_ready 使用 card_protocol:10，候选池接受 v10 协议。卡牌的内部实例标识服务于原生保存与规则引用。
 
 ProviderDiagnostics 仅提取模型 content、reasoning_content、finish_reason、数值 usage 与缓存使用信息；缺少 content 或 reasoning 时记录 null。content 在去除空白、代码围栏及解析卡牌之前记录，截断或无效卡牌 JSON 也可查看。已知凭据和服务地址在 content 与 reasoning 中脱敏；请求头、完整响应信封、任意 HTTP 错误正文不写入日志。提示词和 reasoning 的记录分别遵守配置开关，content 随 record_generation 保存。generation_ready 的 card_texts 按卡牌、形态顺序保存共享 CardText 渲染器的中文效果文本，不改变卡牌定义或存档格式。
 

@@ -28,11 +28,11 @@ public enum EffectKind
     Damage, Block, Draw, GainEnergy, GainStars, ApplyPower, Discard, Exhaust, Move, Select,
     Upgrade, Copy, Transform, CreateCard, Play, AddKeyword, RemoveKeyword, SetCost,
     Summon, Forge, Channel, Evoke, OrbPassive, OrbSlots, Heal, LoseHp,
-    GainMaxHp, LoseMaxHp, GainGold, LoseGold
+    GainMaxHp, LoseMaxHp, GainGold, LoseGold, ShootArrow, GainArrowSlots, DislodgeArrow
 }
 public enum CardPileName { Hand, Draw, Discard, Exhaust }
 public enum SelectionMode { Random, Choose, All, First, Last, Any }
-public enum RuleEvent { TurnStart, TurnEnd, CardPlayed, CardDrawn, CardDiscarded, CardExhausted, CardGenerated, DamageReceived, Summoned, OrbChanneled, OrbEvoked, BlockGained, DamageGiven, PowerAmountChanged, Forged, StarsGained, StarsSpent }
+public enum RuleEvent { TurnStart, TurnEnd, CardPlayed, CardDrawn, CardDiscarded, CardExhausted, CardGenerated, DamageReceived, Summoned, OrbChanneled, OrbEvoked, BlockGained, DamageGiven, PowerAmountChanged, Forged, StarsGained, StarsSpent, MelodyGained, ArrowShot, ArrowImpaled, ArrowDislodged }
 public enum CounterScope { Turn, Combat }
 public enum LifetimeKind { Turn, NextTurn, Combat }
 public enum Comparison { Eq, Ne, Gt, Ge, Lt, Le }
@@ -214,6 +214,8 @@ public sealed record CardEffect
     public required EffectKind Kind { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardEffect[]? OnFatal { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardEffect[]? OnShoot { get; init; }
     // Preorder slots are shared by validation, dynamic variables, text and execution.
     public static IEnumerable<CardEffect> Flatten(IEnumerable<CardEffect> effects)
     {
@@ -221,6 +223,7 @@ public sealed record CardEffect
         {
             yield return effect;
             foreach (var child in Flatten(effect.OnFatal ?? [])) yield return child;
+            foreach (var child in Flatten(effect.OnShoot ?? [])) yield return child;
         }
     }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -229,6 +232,8 @@ public sealed record CardEffect
     public NumberExpression? Amount { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NumberExpression? Repeat { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NumberExpression? Hits { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EffectCondition? Condition { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -305,6 +310,8 @@ public sealed record CardForm
     [JsonIgnore] public ForgeKeyword[] Tags => Keywords ?? [];
     [JsonIgnore] public CardEffect[] ImmediateEffects => CardEffect.Flatten(Immediate).ToArray();
     [JsonIgnore] public CardEffect[] AllEffects => CardEffect.Flatten(Immediate.Concat(Listeners.SelectMany(r => r.Effects))).ToArray();
+    [JsonIgnore] public bool Shoots => Immediate.Any(effect => effect.Kind == EffectKind.ShootArrow);
+    [JsonIgnore] public bool AttacksWithOsty => AllEffects.Any(effect => effect.Actor == "osty");
     public bool IsImmediateRoot(int index)
     {
         int slot = 0;
@@ -322,6 +329,17 @@ public sealed record CardDefinition
     public required ForgeCardType Type { get; init; }
     public required ForgeRarity Rarity { get; init; }
     public required CardForm[] Forms { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Tags { get; init; }
+    [JsonIgnore] public IEnumerable<string> EffectiveTags
+    {
+        get
+        {
+            foreach (string tag in Tags ?? []) yield return tag;
+            if (Forms[0].Shoots) yield return "shoot";
+            if (Forms[0].AttacksWithOsty) yield return "osty_attack";
+        }
+    }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Flavor { get; init; }
     public CardForm Form(bool upgraded) => Forms[upgraded ? 1 : 0];

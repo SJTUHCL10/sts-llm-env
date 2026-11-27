@@ -10,6 +10,10 @@ public static class CardText
         ["plating"]="覆甲", ["intangible"]="无实体", ["artifact"]="人工制品", ["buffer"]="缓冲",
         ["soul"]="灵魂", ["shiv"]="小刀", ["wound"]="伤口", ["dazed"]="晕眩", ["burn"]="灼伤", ["void"]="虚空", ["slimed"]="黏液", ["fuel"]="燃料", ["debris"]="碎屑", ["minion_strike"]="仆从打击", ["minion_sacrifice"]="仆从捐躯", ["minion_dive"]="仆从俯冲", ["sovereign_blade"]="君王之剑",
         ["lightning"]="闪电", ["frost"]="冰霜", ["dark"]="黑暗", ["plasma"]="等离子", ["glass"]="玻璃", ["random"]="随机",
+        ["aim"]="瞄准", ["stretch"]="拉伸", ["joy"]="喜悦", ["sadness"]="悲伤",
+        ["strike"]="打击", ["defend"]="防御", ["minion"]="仆从", ["osty_attack"]="奥斯提攻击",
+        ["wah"]="哇", ["cho"]="啾", ["ki"]="叽", ["shoot"]="发射",
+        ["melody_count"]="本回合旋律种数", ["arrow_capacity"]="箭位数", ["arrows_available"]="可用箭矢数", ["impaled_arrows"]="扎有的己方箭矢数",
         ["hp"]="当前生命值", ["max_hp"]="最大生命值", ["gold"]="金币", ["block"]="格挡", ["energy"]="能量", ["stars"]="星", ["hand_size"]="手牌数", ["draw_size"]="抽牌堆牌数", ["discard_size"]="弃牌堆牌数", ["exhaust_size"]="消耗堆牌数", ["orb_count"]="充能球数", ["orb_capacity"]="充能球栏位数", ["paid_energy"]="本次消耗能量", ["paid_stars"]="本次消耗星", ["event_amount"]="本次事件数值", ["damage_dealt"]="攻击造成的伤害",
         ["attack"]="攻击", ["skill"]="技能", ["power"]="能力", ["status"]="状态", ["curse"]="诅咒",
         ["exhaust"]="消耗", ["ethereal"]="虚无", ["retain"]="保留", ["innate"]="固有", ["sly"]="奇巧",
@@ -26,6 +30,10 @@ public static class CardText
         if (number.Stat is { } stat)
         {
             if (UsesX(number, cost)) return "X";
+            if (stat == "result_count") return chinese ? "本次消耗的牌数" : "the number of cards exhausted by that effect";
+            if (stat == "melody") return chinese ? $"本回合{Name(number.Id!, true)}旋律（有为1，无为0）"
+                : $"whether you have the {Name(number.Id!, false)} Melody this turn (1 if present, 0 otherwise)";
+            if (stat == "melody_count") return chinese ? "本回合的旋律种数" : "the number of different Melodies you have this turn";
             if (stat is "event_amount" or "damage_dealt") return chinese ? Name(stat, true) : stat == "event_amount" ? "the event amount" : "the damage dealt by the last attack";
             if (stat.StartsWith("event_", StringComparison.Ordinal)) return chinese ? Name(stat, true) : "the " + Name(stat, false);
             if (stat is "paid_energy" or "paid_stars")
@@ -105,7 +113,7 @@ public static class CardText
         return (filter.Cost is int cost ? chinese ? $"耗能为{Resource("energy", cost.ToString(), true, resource)}的" : $"{Resource("energy", cost.ToString(), false, resource)}-cost " : "")
             + (filter.MinCost is int min ? chinese ? $"耗能至少为{Resource("energy", min.ToString(), true, resource)}的" : $"costing at least {min} energy " : "")
             + (filter.MaxCost is int max ? chinese ? $"耗能至多为{Resource("energy", max.ToString(), true, resource)}的" : $"costing at most {max} energy " : "")
-            + (filter.Tag is { } tag ? chinese ? $"带有{(tag switch { "strike" => "打击", "defend" => "防御", "shiv" => "小刀", "minion" => "仆从", _ => "奥斯提攻击" })}标签的" : $"tagged {tag.Replace('_', ' ')} " : "")
+            + (filter.Tag is { } tag ? chinese ? $"带有{Name(tag, true)}标签的" : $"tagged {Name(tag, false)} " : "")
             + (filter.Keyword is { } keyword ? Name(keyword.ToString().ToLowerInvariant(), chinese) + (chinese ? "的" : " ") : "")
             + (filter.Upgraded is bool upgraded ? chinese ? upgraded ? "已升级" : "未升级" : upgraded ? "upgraded " : "unupgraded " : "")
             + (filter.Rarity is { } rarity ? chinese ? rarity switch { ForgeRarity.Common => "普通", ForgeRarity.Uncommon => "罕见", _ => "稀有" } : rarity.ToString().ToLowerInvariant() + " " : "")
@@ -114,9 +122,9 @@ public static class CardText
             + (filter.Id is { } id ? Name(id, chinese) + (chinese ? "" : " ") : "");
     }
     public static string Pile(CardPileName pile, bool chinese) => chinese ? pile switch { CardPileName.Hand => "手牌", CardPileName.Draw => "抽牌堆", CardPileName.Discard => "弃牌堆", _ => "消耗堆" } : pile.ToString().ToLowerInvariant();
-    public static string Render(CardDefinition card, bool chinese, Func<int, string>? amount = null, bool upgraded = false, Func<string, string, string>? resource = null, Func<int, string, NumberExpression?, int, string>? quantity = null, Func<int, int, string>? limit = null) => Render(card.Form(upgraded), chinese, amount, card.Type, resource, quantity, limit);
+    public static string Render(CardDefinition card, bool chinese, Func<int, string>? amount = null, bool upgraded = false, Func<string, string, string>? resource = null, Func<int, string, NumberExpression?, int, string>? quantity = null, Func<int, int, string>? limit = null) => Render(card.Form(upgraded), chinese, amount, card.Type, resource, quantity, limit, cardTags: card.Tags);
     public static string Render(CardForm form, bool chinese, Func<int, string>? amount = null, ForgeCardType? cardType = null, Func<string, string, string>? resource = null, Func<int, string, NumberExpression?, int, string>? quantity = null, Func<int, int, string>? limit = null,
-        CardForm? upgradeBaseline = null)
+        CardForm? upgradeBaseline = null, string[]? cardTags = null)
     {
         var conditions = new Dictionary<EffectCondition, EffectCondition?>(ReferenceEqualityComparer.Instance);
         if (upgradeBaseline is not null)
@@ -141,7 +149,11 @@ public static class CardText
                 quantity is null ? null : (name, value, fallback) => quantity(slot, name, value, fallback), Action, ConditionText,
                 baseline, upgradeBaseline is not null);
         }
-        var lines = RenderEffects(form.Immediate, chinese, Action, resource, form.Cost, ConditionText).ToList();
+        var lines = new List<string>();
+        if (cardTags is { Length: > 0 })
+            lines.Add(string.Join(chinese ? "、" : ", ", cardTags.Select(tag =>
+                Name(tag, chinese) + (MechanicCatalog.Melodies.Contains(tag) ? chinese ? "旋律" : " Melody" : ""))) + (chinese ? "。" : "."));
+        lines.AddRange(RenderEffects(form.Immediate, chinese, Action, resource, form.Cost, ConditionText));
         for (int i = 0; i < form.Listeners.Length; i++)
         {
             int ruleIndex = i;
@@ -292,6 +304,12 @@ public static class CardText
             RuleEvent.Forged => After("铸造", Verb("forge")),
             RuleEvent.StarsGained => After("获得" + stars, Verb("gain") + " " + stars),
             RuleEvent.StarsSpent => After("花费" + stars, Verb("spend") + " " + stars),
+            RuleEvent.MelodyGained => w?.Melody is { } melody
+                ? After("获得" + Name(melody, true) + "旋律", Verb("gain") + " the " + Name(melody, false) + " Melody")
+                : After("获得一种旋律", Verb("gain") + " a Melody"),
+            RuleEvent.ArrowShot => After("发射一支箭矢", Verb("shoot") + " an Arrow"),
+            RuleEvent.ArrowImpaled => After("用箭矢扎穿目标", Verb("impale") + " a target with an Arrow"),
+            RuleEvent.ArrowDislodged => chinese ? $"每当{actor}的一支箭矢松脱时" : $"When one of {Possessive(actor)} Arrows is dislodged",
             _ => throw new FormatException("Unknown rule event.")
         };
     }
@@ -331,6 +349,7 @@ public static class CardText
             "target" when received => chinese ? "伤害来源" : "the damage dealer",
             "target" or "subject" when damage => chinese ? "该目标" : "that target",
             "target" or "subject" when block => chinese ? "获得格挡的生物" : "the creature gaining Block",
+            "target" or "subject" when trigger.Event is RuleEvent.ArrowImpaled or RuleEvent.ArrowDislodged => chinese ? "该敌人" : "that enemy",
             "targets" => chinese ? "本次影响的所有生物" : "all creatures affected this time",
             _ => chinese ? "该生物" : "that creature"
         };
@@ -392,6 +411,9 @@ public static class CardText
             EffectKind.LoseMaxHp => $"{(e.Target?.Ref is null or "self" ? "" : target)}减少{quantity}最大生命。",
             EffectKind.GainGold => $"获得{ChineseQuantity(n, "枚")}金币。",
             EffectKind.LoseGold => $"失去{ChineseQuantity(n, "枚")}金币。",
+            EffectKind.ShootArrow => $"发射一支箭矢，造成{quantity}伤害{(e.Hits is null ? "" : Quantity("hits", e.Hits) + "次")}。",
+            EffectKind.GainArrowSlots => $"本场战斗增加{n}个箭位。",
+            EffectKind.DislodgeArrow => $"使{target}身上{(e.Count is null ? "所有" : $"至多{Quantity("count", e.Count)}支")}你的箭矢松脱。",
             EffectKind.Damage => $"{(e.Actor == "osty" ? "奥斯提" : "")}{(e.Target?.Ref == "enemy" ? "" : "对" + target)}造成{quantity}伤害。", EffectKind.Block => $"{(e.Target?.Ref is null or "self" ? "" : target)}获得{quantity}格挡。", EffectKind.Draw => $"抽{n}张牌。", EffectKind.GainEnergy => $"获得{Resource("energy", n, true, resource)}。", EffectKind.GainStars => $"获得{Resource("stars", n, true, resource)}。", EffectKind.ApplyPower => e.Target?.Ref is null or "self" ? $"获得{ChineseQuantity(n, PowerUnit(e.Power!))}{Name(e.Power!, true)}。" : $"对{target}给予{ChineseQuantity(n, PowerUnit(e.Power!))}{Name(e.Power!, true)}。",
             EffectKind.Discard => $"丢弃{target}。", EffectKind.Exhaust => $"消耗{target}。", EffectKind.Move => $"将{target}移至{destination}。", EffectKind.Select => $"选择{target}。", EffectKind.Upgrade => $"升级{target}。", EffectKind.Copy => $"将{target}的{Quantity("count", e.Count)}张复制品添加到{destination}。", EffectKind.Transform => e.Card?.Pick == SelectionMode.Choose ? $"{source}，将{target}变化为所选的牌。" : $"将{target}变化为{source}。", EffectKind.CreateCard => e.Card?.Pick == SelectionMode.Choose ? (e.Count is null || e.Count.Value == 1 ? "" : $"重复以下操作{Quantity("count", e.Count)}次：") + $"{source}，添加到{destination}。" : $"将{Quantity("count", e.Count)}张{source}添加到{destination}。", EffectKind.Play => $"自动打出{target}。", EffectKind.AddKeyword => $"{target}获得{Name(e.Keyword!.Value.ToString().ToLowerInvariant(), true)}。", EffectKind.RemoveKeyword => $"移除{target}的{Name(e.Keyword!.Value.ToString().ToLowerInvariant(), true)}。", EffectKind.SetCost => $"{target}在{(e.Until == LifetimeKind.Turn ? "本回合" : "本场战斗")}的耗能变为{Resource("energy", n, true, resource)}。",
             EffectKind.Summon => $"召唤{n}。", EffectKind.Forge => $"铸造{n}。", EffectKind.Channel => $"生成{n}个{Name(e.Orb!, true)}充能球。", EffectKind.Evoke => $"激发{target}{(e.Remove == false ? "，但不移除它" : "")}。", EffectKind.OrbPassive => $"触发{target}的被动效果。", EffectKind.OrbSlots => OrbSlots(n, true), EffectKind.Heal => $"{(e.Target?.Ref is null or "self" ? "" : target)}回复{quantity}生命。", EffectKind.LoseHp => $"{(e.Target?.Ref is null or "self" ? "" : target)}失去{quantity}生命。", _ => throw new InvalidOperationException()
@@ -399,6 +421,9 @@ public static class CardText
         {
             EffectKind.GainMaxHp => $"{target} gains {n} Max HP.", EffectKind.LoseMaxHp => $"{target} loses {n} Max HP.",
             EffectKind.GainGold => $"Gain {n} Gold.", EffectKind.LoseGold => $"Lose {n} Gold.",
+            EffectKind.ShootArrow => $"Shoot an Arrow to deal {n} damage{(e.Hits is null ? "" : " " + Quantity("hits", e.Hits) + " time(s)")}.",
+            EffectKind.GainArrowSlots => $"Gain {n} Arrow slot(s) this combat.",
+            EffectKind.DislodgeArrow => $"Dislodge {(e.Count is null ? "all" : "up to " + Quantity("count", e.Count))} of your Arrows from {target}.",
             EffectKind.Damage => $"{(e.Actor == "osty" ? "Osty: " : "")}Deal {n} damage to {target}.", EffectKind.Block => e.Target?.Ref is null or "self" ? $"Gain {n} Block." : $"{target} gains {n} Block.", EffectKind.Draw => $"Draw {n} cards.", EffectKind.GainEnergy => $"Gain {Resource("energy", n, false, resource)}.", EffectKind.GainStars => $"Gain {Resource("stars", n, false, resource)}.", EffectKind.ApplyPower => $"Apply {n} {Name(e.Power!, false)} to {target}.", EffectKind.Discard => $"Discard {target}.", EffectKind.Exhaust => $"Exhaust {target}.", EffectKind.Move => $"Move {target} to {destination}.", EffectKind.Select => $"Select {target}.", EffectKind.Upgrade => $"Upgrade {target}.", EffectKind.Copy => $"Add {Quantity("count", e.Count)} copies of {target} to {destination}.", EffectKind.Transform => $"Transform {target} into {source}.", EffectKind.CreateCard => e.Card?.Pick == SelectionMode.Choose ? $"{source}; add it to {destination}. Repeat {Quantity("count", e.Count)} times." : $"Add {Quantity("count", e.Count)} {source} to {destination}.", EffectKind.Play => $"Auto-play {target}.", EffectKind.AddKeyword => $"Give {target} {e.Keyword}.", EffectKind.RemoveKeyword => $"Remove {e.Keyword} from {target}.", EffectKind.SetCost => $"Set {target}'s cost to {Resource("energy", n, false, resource)} for this {e.Until.ToString()!.ToLowerInvariant()}.", EffectKind.Summon => $"Summon {n}.", EffectKind.Forge => $"Forge {n}.", EffectKind.Channel => $"Channel {n} {Name(e.Orb!, false)} orbs.", EffectKind.Evoke => $"Evoke {target}{(e.Remove == false ? " without removing it" : "")}.", EffectKind.OrbPassive => $"Trigger {target}'s passive.", EffectKind.OrbSlots => OrbSlots(n, false), EffectKind.Heal => $"Heal {target} for {n} HP.", EffectKind.LoseHp => $"{target} loses {n} HP.", _ => throw new InvalidOperationException()
         };
         if (attackHits)
@@ -427,6 +452,11 @@ public static class CardText
             var payoff = RenderEffects(fatal, chinese, nested ?? (child => RenderEffect(child, chinese, resource: resource, cost: cost, conditionText: conditionText)), resource, cost, conditionText);
             text += chinese ? "\n斩杀时，" + string.Join(fatal.Any(e => e.Repeat is not null) ? "。" : "，", payoff.Select(t => t.TrimEnd('。'))) + "。" : " Fatal: " + string.Join(" ", payoff);
         }
+        if (e.OnShoot is { } shot)
+        {
+            var payoff = RenderEffects(shot, chinese, nested ?? (child => RenderEffect(child, chinese, resource: resource, cost: cost, conditionText: conditionText)), resource, cost, conditionText);
+            text += chinese ? "\n发射成功后，" + string.Join("，", payoff.Select(t => t.TrimEnd('。'))) + "。" : " After shooting, " + string.Join(" ", payoff);
+        }
         if (e.Condition is not null) text = (chinese ? "若" : "If ") + (conditionText?.Invoke(e.Condition) ?? Condition(e.Condition, chinese, resource, cost)) + (chinese ? "，" : ": ") + text;
         if (repeat is not null && !attackHits)
         {
@@ -450,7 +480,7 @@ public static class CardText
             + "每有一" + PowerUnit(number.Id!) + Name(number.Id!, true),
         _ => null
     };
-    private static string PowerUnit(string power) => power is "strength" or "dexterity" or "focus" or "vigor" or "thorns" or "plating" ? "点" : "层";
+    private static string PowerUnit(string power) => power is "strength" or "dexterity" or "focus" or "vigor" or "thorns" or "plating" or "aim" or "stretch" ? "点" : "层";
     private static string ChineseQuantity(string amount, string unit = "点")
     {
         // Live previews and upgrade highlighting still render a concrete native number.

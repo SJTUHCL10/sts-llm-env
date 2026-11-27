@@ -62,7 +62,7 @@ await Test("native conversion preserves action order, selection upgrades and ful
     Check(ironWave.Forms[0].Immediate.Select(e => e.Kind).SequenceEqual(new[] { EffectKind.Block, EffectKind.Damage }));
     return Task.CompletedTask;
 });
-await Test("native conversion discloses rarity, tag, X resolution and attack grouping losses", () =>
+await Test("native conversion maps shared tags and discloses rarity, X resolution and attack grouping losses", () =>
 {
     var native = new NativeCardSnapshot
     {
@@ -72,7 +72,7 @@ await Test("native conversion discloses rarity, tag, X resolution and attack gro
     };
     var result = NativeCardConversion.Convert(native);
     Check(result.Status == NativeConversionStatus.Partial && result.Definition!.Rarity == ForgeRarity.Common);
-    Check(result.Reasons.Any(r => r.Contains("稀有度")) && result.Reasons.Any(r => r.Contains("Strike")));
+    Check(result.Reasons.Any(r => r.Contains("稀有度")) && result.Definition!.Tags!.SequenceEqual(["strike"]));
     var whirlwind = NativeCardConversion.Convert(native with { ClassName = "Whirlwind", Rarity = "Uncommon", Forms = native.Forms.Select(f => f with
         { Cost = new() { EnergyX = true }, Tags = [] }).ToArray() });
     Check(whirlwind.Status == NativeConversionStatus.Partial && whirlwind.Reasons.Any(r => r.Contains("X 值修正")));
@@ -548,7 +548,7 @@ await Test("Osty generation restricts ineffective powers and block without rejec
 {
     var mechanics = new CharacterMechanics(true, true, true, true);
     CardDefinition With(CardEffect effect) => valid with { Type = ForgeCardType.Skill, Forms = valid.Forms.Select(f => f with { Effects = [effect] }).ToArray() };
-    foreach (string power in MechanicCatalog.Powers)
+    foreach (string power in MechanicCatalog.Powers.Where(power => power is not ("aim" or "stretch")))
     {
         var effect = new CardEffect { Kind = EffectKind.ApplyPower, Target = "osty", Power = power, Amount = 1 };
         var card = With(effect);
@@ -1920,9 +1920,98 @@ await Test("power change polarity is part of the trigger and temporary durations
         == "对目标敌人给予-2点力量，持续至目标的回合结束。");
     return Task.CompletedTask;
 });
-await Test("protocol nine rejects previous pools and whole-attack events", async () =>
+await Test("Fool cards round trip with shared tags and both ordered shot payoff groups", async () =>
 {
-    Check(MechanicCatalog.ProtocolVersion == 9);
+    var shot = new CardEffect
+    {
+        Kind = EffectKind.ShootArrow, Target = "enemy", Amount = 5, Hits = 2,
+        OnShoot = [new() { Kind = EffectKind.Draw, Amount = 1 }],
+        OnFatal = [new() { Kind = EffectKind.GainGold, Amount = 4 }]
+    };
+    var form = new CardForm { Cost = new() { Energy = 1 }, Effects = [shot] };
+    var card = valid with { Tags = ["wah", "cho"], Forms = [form, form with { Effects = [shot with { Hits = 3 }] }] };
+    var fool = new CharacterMechanics(false, false, Fool: true, Arrows: true);
+    var restored = fool.Validate(Wire.Decode<CardDefinition>(Wire.Encode(card)));
+    Check(restored.EffectiveTags.SequenceEqual(["wah", "cho", "shoot"]));
+    Check(restored.Forms[0].AllEffects.Select(e => e.Kind).SequenceEqual([EffectKind.ShootArrow, EffectKind.GainGold, EffectKind.Draw]));
+    Check(restored.Forms[1].AllEffects[0].Hits!.Value == 3);
+    string text = CardText.Render(restored, true);
+    Check(text.Contains("哇旋律、啾旋律") && text.Contains("发射一支箭矢，造成5点伤害2次")
+        && text.IndexOf("斩杀时", StringComparison.Ordinal) < text.IndexOf("发射成功后", StringComparison.Ordinal));
+    Check(CandidatePool.Fingerprint(card) == CandidatePool.Fingerprint(card with { Tags = ["cho", "wah"] }));
+    Check(CandidatePool.Fingerprint(card) != CandidatePool.Fingerprint(card with { Tags = ["wah"] }));
+    await Reject(() => CardValidator.Validate(card with { Tags = ["wah", "wah"] }));
+    await Reject(() => CardValidator.Validate(card with { Tags = ["shoot"] }));
+    await Reject(() => CardValidator.Validate(card with { Forms = [form, form with { Effects = [new() { Kind = EffectKind.Damage, Target = "enemy", Amount = 7 }] }] }));
+    await Reject(() => CardValidator.Validate(card with { Type = ForgeCardType.Skill }));
+    foreach (var bad in new[] { shot with { Repeat = 2 }, shot with { Target = "all_enemies" }, shot with { As = "fired" }, shot with { OnShoot = [shot] } })
+        await Reject(() => CardValidator.Validate(card with { Forms = [form, form with { Effects = [bad] }] }));
+    var arrowPower = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.GainArrowSlots, Amount = 1 }] };
+    fool.Validate(card with { Type = ForgeCardType.Power, Forms = [arrowPower, arrowPower] });
+    var published = new List<CardDefinition>();
+    JsonElement ready = default;
+    using var session = new GenerationSession(context.CombatKey, config,
+        new FakeGenerator((_, _) => Task.FromResult(new CardBatch { Cards = [card] })),
+        (kind, payload) => { if (kind == "generation_ready") ready = JsonSerializer.SerializeToElement(payload, Wire.Json); },
+        cards => published.AddRange(cards));
+    Check(session.TryPrefetch(context with { Run = Wire.Decode<JsonElement>("""{"character":"FOOL"}""") }, DateTimeOffset.UtcNow));
+    await session.WaitForPendingAsync();
+    Check(published.Single().Tags!.SequenceEqual(["wah", "cho"]));
+    Check(ready.GetProperty("card_protocol").GetInt32() == 10
+        && ready.GetProperty("card_texts")[0][1].GetString()!.Contains("哇旋律、啾旋律"));
+});
+await Test("Fool capabilities gate arrows independently and expose native tags and combat observations", async () =>
+{
+    var prismatic = Wire.Decode<JsonElement>("""{"character":"IRONCLAD","relics":[{"id":"PRISMATIC_GEM"}]}""");
+    var shooter = Wire.Decode<JsonElement>("""{"character":"DEFECT","deck":[{"id":"TWIN_SHOT","pool":"FOOL_CARD_POOL","tags":["shoot"]}]}""");
+    var fake = Wire.Decode<JsonElement>("""{"character":"IRONCLAD","deck":[{"origin":"generated","pool":"FOOL_CARD_POOL","tags":["shoot"]}]}""");
+    Check(CharacterMechanics.FromRun(prismatic) is { Fool: true, Arrows: false });
+    Check(CharacterMechanics.FromRun(shooter) is { Fool: true, Arrows: true, Defect: true });
+    Check(CharacterMechanics.FromRun(fake) is { Fool: false, Arrows: false });
+    var state = Wire.Decode<JsonElement>("""{"player_combat":{"melodies":["wah"],"arrow_capacity":1,"arrows_available":0},"enemies":[{"creature":{"id":"E"},"impaled_arrows":1}]}""");
+    var observed = ObservationProjector.Project(context with { Run = shooter, State = state });
+    Check(observed.GetProperty("deck")[0].GetProperty("tags")[0].GetString() == "shoot");
+    var combat = observed.GetProperty("combat");
+    Check(combat.GetProperty("melodies")[0].GetString() == "wah" && combat.GetProperty("arrows_available").GetInt32() == 0
+        && combat.GetProperty("enemies")[0].GetProperty("impaled_arrows").GetInt32() == 1);
+    string enabled = PromptBuilder.Build(config, context with { Run = shooter, State = state }).System;
+    string noArrow = PromptBuilder.Build(config, context with { Run = prismatic, State = state }).System;
+    Check(enabled.Contains("shoot_arrow") && enabled.Contains("melody_gained") && enabled.Contains("on_shoot"));
+    Check(!noArrow.Contains("shoot_arrow") && noArrow.Contains("melody_gained") && noArrow.Contains("joy,sadness"));
+    var form = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.DislodgeArrow, Target = "enemy" }] };
+    var card = valid with { Type = ForgeCardType.Skill, Forms = [form, form] };
+    CharacterMechanics.FromRun(shooter).Validate(card);
+    await Reject(() => CharacterMechanics.FromRun(prismatic).Validate(card));
+    CardValidator.ValidateFilter(new() { Tag = "ki" });
+    RuleEvents.Validate(new() { Event = RuleEvent.MelodyGained, Where = new() { Melody = "cho" }, Filter = new() { Tag = "wah" } });
+    Check(RuleEvents.Matches(new() { Melody = "cho" }, new() { Melody = "cho" })
+        && !RuleEvents.Matches(new() { Melody = "cho" }, new() { Melody = "ki" }));
+    await Reject(() => RuleEvents.Validate(new() { Event = RuleEvent.CardPlayed, Where = new() { Melody = "cho" } }));
+    await Reject(() => RuleEvents.Validate(new() { Event = RuleEvent.ArrowShot, Where = new() { Target = "enemy" } }));
+});
+await Test("exhaust result bindings are lexical and sadness can be created but cannot upgrade", async () =>
+{
+    var exhaust = new CardEffect { Kind = EffectKind.Exhaust, As = "spent", Target = new() { Pile = CardPileName.Hand, Pick = SelectionMode.All, Filter = new() { Id = "sadness" } } };
+    var draw = new CardEffect { Kind = EffectKind.Draw, Amount = new() { Stat = "result_count", Id = "spent" } };
+    var create = new CardEffect { Kind = EffectKind.CreateCard, Card = new() { Id = "sadness" }, To = CardPileName.Discard };
+    CardDefinition Card(params CardEffect[] effects)
+    {
+        var form = new CardForm { Cost = new(), Effects = effects };
+        return valid with { Type = ForgeCardType.Skill, Forms = [form, form] };
+    }
+    var fool = new CharacterMechanics(false, false, Fool: true);
+    var card = fool.Validate(Wire.Decode<CardDefinition>(Wire.Encode(Card(create, exhaust, draw))));
+    Check(CardText.Render(card, true).Contains("本次消耗的牌数"));
+    await Reject(() => CardValidator.Validate(Card(draw, exhaust)));
+    await Reject(() => CardValidator.Validate(Card(exhaust with { Repeat = draw.Amount }, draw)));
+    await Reject(() => CardValidator.Validate(Card(exhaust, exhaust, draw)));
+    var fatal = new CardEffect { Kind = EffectKind.Damage, Target = "enemy", Amount = 5, OnFatal = [exhaust] };
+    await Reject(() => CardValidator.Validate(Card(fatal, draw)));
+    await Reject(() => CardValidator.Validate(Card(create with { Card = create.Card! with { Upgraded = true } })));
+});
+await Test("protocol ten rejects previous pools and whole-attack events", async () =>
+{
+    Check(MechanicCatalog.ProtocolVersion == 10);
     string system = PromptBuilder.Build(config, context).System;
     Check(!system.Contains("attack_completed"));
     var necro = context with { Run = JsonSerializer.SerializeToElement(new { character = "NECROBINDER" }) };
@@ -1931,7 +2020,7 @@ await Test("protocol nine rejects previous pools and whole-attack events", async
     try { Wire.Decode<EffectTrigger>("{\"event\":\"attack_completed\"}"); throw new Exception("Removed event accepted."); }
     catch (JsonException) { }
     string directory = TestDirectory(), path = Path.Combine(directory, "pool.json");
-    foreach (int protocol in new[] { 7, 8 })
+    foreach (int protocol in new[] { 7, 8, 9 })
     {
         File.WriteAllText(path, Wire.Encode(new CandidatePoolSnapshot { CardProtocol = protocol, RunKey = "old" }));
         await Reject(() => new CandidatePool(path, "old", 10));

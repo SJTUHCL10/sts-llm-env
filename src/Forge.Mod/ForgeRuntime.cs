@@ -226,7 +226,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     private void EnsurePool(Player player)
     {
         var run = player.RunState;
-        string key = AtomicStore.Key($"pool-v1|{RunStartTime()}|{run.Rng.StringSeed}|{run.AscensionLevel}|{player.Character.Id.Entry}");
+        string key = AtomicStore.Key($"pool-v1|{MechanicCatalog.ProtocolVersion}|{RunStartTime()}|{run.Rng.StringSeed}|{run.AscensionLevel}|{player.Character.Id.Entry}");
         ResumeRun(key);
     }
 
