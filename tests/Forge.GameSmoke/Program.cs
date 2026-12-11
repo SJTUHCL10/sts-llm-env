@@ -983,13 +983,16 @@ static class Smoke
         Check(attacker.Creature.CurrentHp == attackerHp);
         Check(Hook.ModifyUnblockedDamageTarget(combat, owner.Creature, 10, ValueProp.Move, attacker.Creature) == osty);
         Check(Hook.ModifyUnblockedDamageTarget(combat, owner.Creature, 10, ValueProp.Unpowered, attacker.Creature) == owner.Creature);
-        Check(Hook.ModifyHpLost(owner.RunState, combat, osty, 10, ValueProp.Move, attacker.Creature, null, HpLossHookPhase.AfterOsty, out _) == 10);
+        Check(Hook.ModifyHpLost(owner.RunState, combat, osty, 10, ValueProp.Move, attacker.Creature, null,
+            DamagePreviewTiming.None, HpLossHookPhase.AfterOsty, out _) == 10);
         Check(osty.Block == 100);
         var buffer = (BufferPower)ModelDb.Power<BufferPower>().ToMutable(); buffer.ApplyInternal(osty, 1, silent: true);
-        Check(Hook.ModifyHpLost(owner.RunState, combat, osty, 10, ValueProp.Move, attacker.Creature, null, HpLossHookPhase.AfterOsty, out _) == 0);
+        Check(Hook.ModifyHpLost(owner.RunState, combat, osty, 10, ValueProp.Move, attacker.Creature, null,
+            DamagePreviewTiming.None, HpLossHookPhase.AfterOsty, out _) == 0);
         osty.RemovePowerInternal(buffer);
         var intangible = (IntangiblePower)ModelDb.Power<IntangiblePower>().ToMutable(); intangible.ApplyInternal(osty, 1, silent: true);
-        Check(Hook.ModifyHpLost(owner.RunState, combat, osty, 10, ValueProp.Move, attacker.Creature, null, HpLossHookPhase.AfterOsty, out _) == 1);
+        Check(Hook.ModifyHpLost(owner.RunState, combat, osty, 10, ValueProp.Move, attacker.Creature, null,
+            DamagePreviewTiming.None, HpLossHookPhase.AfterOsty, out _) == 1);
         var artifact = (ArtifactPower)ModelDb.Power<ArtifactPower>().ToMutable(); artifact.ApplyInternal(osty, 1, silent: true);
         Check(artifact.TryModifyPowerAmountReceived(ModelDb.Power<WeakPower>(), osty, 1, null, out decimal blockedPower) && blockedPower == 0);
         Check(!artifact.TryModifyPowerAmountReceived(ModelDb.Power<StrengthPower>(), osty, 1, null, out _));
@@ -1643,7 +1646,7 @@ static class Smoke
         try
         {
             hand.AddInternal(card);
-            Check(GeneratedEffectPreview.Resolve(card, 0, null, CardPreviewMode.Normal) == 3 && MelodyCmd.MelodiesThisTurn(owner) == 0);
+            Check(GeneratedEffectPreview.Resolve(card, 0, null, CardPreviewMode.Normal) == 3 && MelodyCmd.MelodyCount(owner) == 0);
             card.UpgradeInternal(silent: true); card.FinalizeUpgradeInternal();
             var restored = (NeowGeneratedCard)CardModel.FromSerializable(card.ToSerializable());
             Check(restored.Tags.ToHashSet().SetEquals([CardTag.Wah, CardTag.Cho, CardTag.Ki]));
@@ -1660,19 +1663,29 @@ static class Smoke
             power.AfterCardPlayed(choice, nested).GetAwaiter().GetResult();
             Check(owner.Gold == previousGold);
             power.AfterCardPlayed(choice, play).GetAwaiter().GetResult();
-            Check(owner.Gold == previousGold + 7 && MelodyCmd.MelodiesThisTurn(owner) == 3);
-            Check(new GeneratedExecutionContext(card, choice, play).Read(new() { Stat = "melody", Id = "ki" }) == 1);
+            Check(owner.Gold == previousGold + 7 && MelodyCmd.MelodyCount(owner) == 3);
+            var context = new GeneratedExecutionContext(card, choice, play);
+            Check(context.Read(new() { Stat = "melody", Id = "ki" }) == 1);
             var capture = new StateCapture();
             var state = capture.Detach(capture.State(combat, owner)).GetProperty("player_combat");
             Check(state.GetProperty("melodies").EnumerateArray().Select(melody => melody.GetString()).SequenceEqual(["wah", "cho", "ki"]));
             Check(capture.Detach(capture.Card(card)).GetProperty("tags").GetArrayLength() == 3);
+
+            MelodyCmd.LoseAll(owner);
+            Check(context.Read(new() { Stat = "melody_count" }) == 0 && context.Read(new() { Stat = "melody", Id = "ki" }) == 0);
+            Check(capture.Detach(capture.State(combat, owner)).GetProperty("player_combat").GetProperty("melodies").GetArrayLength() == 0);
+            Check(GeneratedEffectPreview.Resolve(card, 0, null, CardPreviewMode.Normal) == 3);
+            var regained = MakePlay(0);
+            history.CardPlayStarted(combat, regained);
+            power.AfterCardPlayed(choice, regained).GetAwaiter().GetResult();
+            Check(owner.Gold == previousGold + 14 && context.Read(new() { Stat = "melody_count" }) == 3);
         }
         finally
         {
             hand.RemoveInternal(card); owner.Creature.RemovePowerInternal(power); owner.Gold = previousGold;
             history.Clear(); guard.UnpatchAll(guard.Id);
         }
-        Console.WriteLine("PASS native first-play melody identity across nested plays, preview, event filtering and saved tags");
+        Console.WriteLine("PASS native melody gain across nested plays and same-turn resets, preview, event filtering and saved tags");
     }
     private static bool SkipPowerIconPath(ref string __result) { __result = ""; return false; }
 

@@ -129,7 +129,7 @@ public sealed class GeneratedEffectPower : PowerModel
             Target = cardPlay.Target, Subject = cardPlay.Target, Targets = cardPlay.Target is { } target ? [target] : []
         };
         string[] melodies = _snapshot is not null && Form.Listeners.Any(rule => rule.Trigger.Event == RuleEvent.MelodyGained)
-            ? NativeMechanics.Melodies.Where(melody => cardPlay.Card.Tags.Contains(melody.Tag) && MelodyCmd.IsFirstPlayThisTurn(cardPlay, melody.Tag))
+            ? NativeMechanics.Melodies.Where(melody => cardPlay.Card.Tags.Contains(melody.Tag) && MelodyCmd.IsFirstPlayOfMelody(cardPlay, melody.Tag))
                 .Select(melody => melody.Id).ToArray() : [];
         await Fire(choiceContext, played);
         foreach (string melody in melodies)

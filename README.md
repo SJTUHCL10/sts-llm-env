@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 Adds LLM-generated card rewards to Slay the Spire 2 singleplayer. Neow designs new cards based on your deck and combat history, then adds them to the game's combat card rewards.
 
-Current mod version: `0.2.1`. This source targets game version `v0.114.0` (public beta) in Standard singleplayer mode. Card artwork uses game placeholders, and no other mods are required.
+Current mod version: `0.2.1`. This source targets game version `v0.115.0` (public beta) in Standard singleplayer mode. Card artwork uses game placeholders, and no other mods are required.
 
 See the [v0.2.1 release notes](https://github.com/SJTUHCL10/sts-llm-env/blob/v0.2.1/RELEASE_NOTES.md) for highlights and the [changelog](https://github.com/SJTUHCL10/sts-llm-env/blob/v0.2.1/CHANGELOG.md) for details.
 
@@ -34,7 +34,7 @@ Your game state and custom prompts are sent to the configured provider. API keys
 
 ## Building from source
 
-Requires the .NET 9 SDK (or a compatible SDK that can build `net9.0`) and a local Windows installation of game version `v0.114.0`. The project has no third-party NuGet dependencies. Game assemblies are not included in release packages.
+Requires the .NET 9 SDK (or a compatible SDK that can build `net9.0`) and a local Windows installation of game version `v0.115.0`. The project has no third-party NuGet dependencies. Game assemblies are not included in release packages.
 
 ```powershell
 .\build.ps1 -GameDir 'C:\Games\Slay the Spire 2'

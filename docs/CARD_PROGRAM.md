@@ -68,7 +68,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 
 ### 愚者
 
-- `wah/cho/ki` 对应哇、啾、叽。原生按开始出牌的历史判断当前回合已经持有的旋律，即时效果会看到本牌的旋律。`{stat:"melody_count"}` 读取不同旋律数，`{stat:"melody",id:"ki"}` 读取叽是否已有（0 或 1）。`melody_gained` 在原生出牌后的钩子中按每种旋律的首次打出触发，携带来源牌、`event_amount:1`，可用 `where.melody` 筛选。
+- `wah/cho/ki` 对应哇、啾、叽。即时效果能读到本牌获得的旋律，原生效果清空旋律后可以在同一回合重新获得。`{stat:"melody_count"}` 读取目前持有的不同旋律数，`{stat:"melody",id:"ki"}` 读取是否持有叽（0 或 1）。`melody_gained` 在获得旋律的牌打出后触发，携带来源牌和 `event_amount:1`，可用 `where.melody` 筛选。
 - `arrow_capacity` 读取总箭位，`arrows_available` 读取可用箭数，`{stat:"impaled_arrows",of:"target"}` 读取目标身上自己的箭数。愚者有原生初始箭位，其他角色可以在射击牌进入进行中的战斗牌堆时获得首个箭位。射击用掉一支箭，`hits` 表示该次攻击的段数，计算结果为零时跳过。瞄准 `aim` 沿用原生攻击修正，拉伸 `stretch` 沿用原生格挡修正，两者都施加给自己。
 - `on_shoot` 在原生射击命令返回成功后运行一次，晚于同一箭攻击的 `on_fatal`，受普通战斗结束规则约束。提前死亡使已发射的箭退回时，原生命令仍可能返回成功；此时斩杀组须由这次箭攻击实际击杀才会执行。
 - `arrow_shot` 只观察实际发射，`arrow_impaled` / `arrow_dislodged` 携带受影响的生物。三种事件的 `event_amount` 都为 1，来源牌可能为空。松脱事件发生在该支箭恢复可用之前。

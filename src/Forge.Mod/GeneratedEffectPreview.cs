@@ -35,7 +35,8 @@ internal static class GeneratedEffectPreview
                 var run = card.Owner!.RunState;
                 amount = Hook.ModifyDamage(run, card.CombatState, target, dealer, amount, props, triggered ? null : card, null, ModifyDamageHookType.All, mode, out _);
                 if (!triggered && target is not null)
-                    amount = CreatureCmd.GetDamageResultsPreview(run, card.CombatState, target, Math.Max(0, amount), props, dealer, card)
+                    amount = CreatureCmd.GetDamageResultsPreview(run, card.CombatState, target,
+                            Math.Max(0, amount), props, dealer, card, DamagePreviewTiming.Immediate)
                         .Sum(result => result.TotalDamage + result.OverkillDamage);
             }
         }
@@ -79,7 +80,7 @@ internal static class GeneratedEffectPreview
         if (inHand) { hand--; stars -= paidStars; energy -= paidEnergy; }
         var context = new GeneratedExecutionContext(card, new MegaCrit.Sts2.Core.GameActions.Multiplayer.BlockingPlayerChoiceContext());
         bool HasMelody(CardTag tag) => (inHand && card.Tags.Contains(tag))
-            || owner.Creature.CombatState is not null && MelodyCmd.PlayedThisTurn(owner, tag);
+            || owner.Creature.CombatState is not null && MelodyCmd.HasMelody(owner, tag);
         decimal Read(NumberExpression n) => n.Stat switch
         {
             "hand_size" => hand, "stars" => stars, "energy" => energy,

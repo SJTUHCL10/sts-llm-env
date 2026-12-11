@@ -42,7 +42,7 @@ public static class Bootstrap
             harmony.PatchAll(Assembly.GetExecutingAssembly());
             Runtime = new ForgeRuntime(root, config);
             Runtime.Subscribe();
-            Log.Info("[NeowsCompany] Initialized for v0.114.0; timing=" + config.GenerationTiming);
+            Log.Info("[NeowsCompany] Initialized; timing=" + config.GenerationTiming);
         }
         catch (Exception ex)
         {

@@ -27,7 +27,7 @@ public static class GameKnowledge
             notes.Add("- Glass (玻璃, glass): starts at 4; passive deals its current Focus-modified value to ALL enemies at turn end; each positive activation (including orb_passive) reduces its base value by 1, minimum 0. Evoke deals twice its current Focus-modified value to ALL enemies.");
         }
         if (mechanics.Fool)
-            notes.Add("Fool / 愚者: Wah (哇), Cho (啾) and Ki (叽) are Melodies granted by playing cards with those tags. Each kind counts once per turn and is available to the play that grants it. Joy (喜悦) is a free Exhaust Skill that gives energy and draws; Sadness (悲伤) is an unplayable Retain status. Stretch (拉伸) boosts the next card that grants Block.");
+            notes.Add("Fool / 愚者: Wah (哇), Cho (啾) and Ki (叽) are Melodies granted by playing cards with those tags. Each kind counts once and is available to the play that grants it. Melodies clear at turn change or when an effect makes you lose all Melodies. Joy (喜悦) is a free Exhaust Skill that gives energy and draws; Sadness (悲伤) is an unplayable Retain status. Stretch (拉伸) boosts the next card that grants Block.");
         if (mechanics.Arrows)
             notes.Add("Archery / 射箭: Arrow capacity is total slots; available Arrows exclude ones away from the player. The Fool starts with one slot. A non-Fool with zero slots gains one when a Shoot card enters an active combat pile. Shooting uses one Arrow for the whole attack, including multiple hits. Aim (瞄准) boosts that attack. The Arrow impales the target and comes back after enough powered attack hits, enemy death, or an explicit Dislodge.");
         return string.Join("\n", notes);

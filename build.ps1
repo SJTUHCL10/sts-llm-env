@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($GameDir) -or !(Test-Path -LiteralPath (Join-Path $GameDir 'data_sts2_windows_x86_64\sts2.dll'))) {
-    throw 'Set STS2_GAME_DIR or pass -GameDir with a Slay the Spire 2 v0.114.0 installation.'
+    throw 'Set STS2_GAME_DIR or pass -GameDir with a Slay the Spire 2 v0.115.0 installation.'
 }
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_CLI_HOME = Join-Path $PSScriptRoot '.dotnet'

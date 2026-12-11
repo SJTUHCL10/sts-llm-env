@@ -4,7 +4,7 @@
   "author": "NeowsCompany contributors",
   "description": "Neow observes your deck and combat choices, offering LLM-generated cards alongside vanilla rewards.",
   "version": "0.2.1",
-  "min_game_version": "0.114.0",
+  "min_game_version": "0.115.0",
   "has_pck": false,
   "has_dll": true,
   "affects_gameplay": true

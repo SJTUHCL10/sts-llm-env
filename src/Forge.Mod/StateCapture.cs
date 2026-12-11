@@ -141,7 +141,7 @@ internal sealed class StateCapture
                 turn = pcs.TurnNumber, phase = pcs.Phase.ToString(), energy = pcs.Energy, max_energy = pcs.MaxEnergy,
                 stars = pcs.Stars, other_resources = Scalars(pcs),
                 orb_capacity = pcs.OrbQueue.Capacity,
-                melodies = NativeMechanics.Melodies.Where(melody => MelodyCmd.PlayedThisTurn(player, melody.Tag)).Select(melody => melody.Id).ToArray(),
+                melodies = NativeMechanics.Melodies.Where(melody => MelodyCmd.HasMelody(player, melody.Tag)).Select(melody => melody.Id).ToArray(),
                 arrow_capacity = pcs.Arrows.Count, arrows_available = pcs.AvailableArrowCount,
                 orbs = pcs.OrbQueue.Orbs.Select(o => new { id = o.Id.Entry, state = Scalars(o) }).ToArray(),
                 piles = pcs.AllPiles.Select(p => new { pile = p.Type.ToString(), cards = p.Cards.Select(Card).ToArray() }).ToArray()

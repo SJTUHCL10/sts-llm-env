@@ -13,7 +13,7 @@ public static class CardText
         ["aim"]="瞄准", ["stretch"]="拉伸", ["joy"]="喜悦", ["sadness"]="悲伤",
         ["strike"]="打击", ["defend"]="防御", ["minion"]="仆从", ["osty_attack"]="奥斯提攻击",
         ["wah"]="哇", ["cho"]="啾", ["ki"]="叽", ["shoot"]="发射",
-        ["melody_count"]="本回合旋律种数", ["arrow_capacity"]="箭位数", ["arrows_available"]="可用箭矢数", ["impaled_arrows"]="扎有的己方箭矢数",
+        ["melody_count"]="持有的旋律种数", ["arrow_capacity"]="箭位数", ["arrows_available"]="可用箭矢数", ["impaled_arrows"]="扎有的己方箭矢数",
         ["hp"]="当前生命值", ["max_hp"]="最大生命值", ["gold"]="金币", ["block"]="格挡", ["energy"]="能量", ["stars"]="星", ["hand_size"]="手牌数", ["draw_size"]="抽牌堆牌数", ["discard_size"]="弃牌堆牌数", ["exhaust_size"]="消耗堆牌数", ["orb_count"]="充能球数", ["orb_capacity"]="充能球栏位数", ["paid_energy"]="本次消耗能量", ["paid_stars"]="本次消耗星", ["event_amount"]="本次事件数值", ["damage_dealt"]="攻击造成的伤害",
         ["attack"]="攻击", ["skill"]="技能", ["power"]="能力", ["status"]="状态", ["curse"]="诅咒",
         ["exhaust"]="消耗", ["ethereal"]="虚无", ["retain"]="保留", ["innate"]="固有", ["sly"]="奇巧",
@@ -31,9 +31,9 @@ public static class CardText
         {
             if (UsesX(number, cost)) return "X";
             if (stat == "result_count") return chinese ? "本次消耗的牌数" : "the number of cards exhausted by that effect";
-            if (stat == "melody") return chinese ? $"本回合{Name(number.Id!, true)}旋律（有为1，无为0）"
-                : $"whether you have the {Name(number.Id!, false)} Melody this turn (1 if present, 0 otherwise)";
-            if (stat == "melody_count") return chinese ? "本回合的旋律种数" : "the number of different Melodies you have this turn";
+            if (stat == "melody") return chinese ? $"是否持有{Name(number.Id!, true)}旋律（有为1，无为0）"
+                : $"whether you have the {Name(number.Id!, false)} Melody (1 if present, 0 otherwise)";
+            if (stat == "melody_count") return chinese ? "持有的旋律种数" : "the number of different Melodies you have";
             if (stat is "event_amount" or "damage_dealt") return chinese ? Name(stat, true) : stat == "event_amount" ? "the event amount" : "the damage dealt by the last attack";
             if (stat.StartsWith("event_", StringComparison.Ordinal)) return chinese ? Name(stat, true) : "the " + Name(stat, false);
             if (stat is "paid_energy" or "paid_stars")
