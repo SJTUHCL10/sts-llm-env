@@ -47,7 +47,7 @@ internal static class CardTextAudit
         report.AppendLine($"共 {cards.Count} 张不同定义，跳过 {rejected} 个不兼容定义／不完整记录。费用图标以 ⚡ 代替，星图标以 ⭐ 代替；游戏内费用图标跟随职业。\n");
         foreach (var card in cards.Values)
         {
-            report.AppendLine($"## {card.Name}（{CardText.Name(card.Type.ToString().ToLowerInvariant(), true)}）\n");
+            report.AppendLine($"## {CardText.Title(card, true)}（{CardText.Name(card.Type.ToString().ToLowerInvariant(), true)}）\n");
             for (int i = 0; i < card.Forms.Length; i++)
             {
                 var form = card.Forms[i];

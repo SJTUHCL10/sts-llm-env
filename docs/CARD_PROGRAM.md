@@ -18,7 +18,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 
 `forms[0]` 为基础形态，`forms[1]` 为升级形态，必须恰好两个。每个形态独立声明费用、关键词、即时效果与规则。名称、类型、稀有度及可选 `tags`、`flavor` 属于整张卡。
 
-`tags` 可以声明 `strike/defend/shiv/minion/wah/cho/ki`，每项至多一次。射击与奥斯提攻击会分别推导出 `shoot`、`osty_attack`，两个形态必须在这些推导标签上保持一致。原生牌和生成牌都可以通过 `filter.tag` 读取这些标签。
+`tags` 可以声明 `strike/defend/shiv/minion/wah/cho/ki`，每项至多一次。射击与奥斯提攻击会分别推导出 `shoot`、`osty_attack`，两个形态必须在这些推导标签上保持一致。原生牌和生成牌都可以通过 `filter.tag` 读取这些标签。生成时，如果模型多写了一次 `shoot` 且两个形态都包含射击，客户端会移除冗余标签并校验整张牌。存档和离线 `validate` 仍严格遵守声明规则。旋律标签按声明顺序显示在牌名前，保存的牌名保持原样。
 
 费用为 `cost:{energy?,stars?,energy_x?,stars_x?}`，固定费用数值非负。省略 `energy` 默认为 0，省略 `stars` 表示不使用星费用；X 费用只需 `energy_x:true` 或 `stars_x:true`，不需要额外填写对应的固定费用。例如 `cost:{energy:1,stars_x:true}` 消耗 1 能量和全部星。X 标记优先于同种资源的固定费用，兼容已有显式填写 0 的定义。关键词：`exhaust/ethereal/retain/innate/sly`；能力牌允许 `retain` 和已启用职业的 `sly`，但不能带 `exhaust`。`effects`、`rules`、`keywords` 可省略。每个形态共有 1～24 个动作、最多 8 条规则；每条规则 1～8 个动作。
 

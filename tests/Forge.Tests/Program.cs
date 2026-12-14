@@ -1936,8 +1936,20 @@ await Test("Fool cards round trip with shared tags and both ordered shot payoff 
     Check(restored.Forms[0].AllEffects.Select(e => e.Kind).SequenceEqual([EffectKind.ShootArrow, EffectKind.GainGold, EffectKind.Draw]));
     Check(restored.Forms[1].AllEffects[0].Hits!.Value == 3);
     string text = CardText.Render(restored, true);
-    Check(text.Contains("哇旋律、啾旋律") && text.Contains("发射一支箭矢，造成5点伤害2次")
-        && text.IndexOf("斩杀时", StringComparison.Ordinal) < text.IndexOf("发射成功后", StringComparison.Ordinal));
+    Check(CardText.Title(restored, true) == "哇 啾 " + card.Name);
+    Check(!text.Contains("哇旋律") && text.Contains("发射一支箭矢，造成5点伤害2次")
+        && text.IndexOf("斩杀时", StringComparison.Ordinal) < text.IndexOf("发射后", StringComparison.Ordinal));
+    var single = shot with { Hits = 1, Amount = 12, OnFatal = null, OnShoot = [new() { Kind = EffectKind.Block, Amount = 4 }] };
+    Check(CardText.RenderEffect(single, true) == "发射一支箭矢，造成12点伤害，获得4点格挡。");
+    Check(CardText.RenderEffect(single with { OnShoot = [new() { Kind = EffectKind.Block, Amount = new() { Stat = "damage_dealt" } }] }, true)
+        == "发射一支箭矢，造成12点伤害，获得与此次攻击伤害等量的格挡。");
+    Check(CardText.RenderRule(new() { Trigger = new() { Event = RuleEvent.ArrowImpaled },
+        Effects = [new() { Kind = EffectKind.Block, Amount = 2 }] }, true, combatIsImplicit: true) == "当你扎穿一名敌人时，获得2点格挡。");
+    Check(CardText.RenderEffect(single with { Hits = null }, true) == CardText.RenderEffect(single, true));
+    Check(CardText.Number(new() { Stat = "impaled_arrows", Of = "target" }, true) == "目标身上的箭矢数");
+    Check(CardText.RenderEffect(new() { Kind = EffectKind.GainArrowSlots, Amount = 1 }, true) == "额外获得1支箭矢。");
+    Check(CardText.RenderEffect(new() { Kind = EffectKind.Damage, Target = "all_enemies", Amount = 5,
+        Repeat = new() { Stat = "melody_count" } }, true).StartsWith("每持有一种旋律，就"));
     Check(CandidatePool.Fingerprint(card) == CandidatePool.Fingerprint(card with { Tags = ["cho", "wah"] }));
     Check(CandidatePool.Fingerprint(card) != CandidatePool.Fingerprint(card with { Tags = ["wah"] }));
     await Reject(() => CardValidator.Validate(card with { Tags = ["wah", "wah"] }));
@@ -1947,18 +1959,22 @@ await Test("Fool cards round trip with shared tags and both ordered shot payoff 
     foreach (var bad in new[] { shot with { Repeat = 2 }, shot with { Target = "all_enemies" }, shot with { As = "fired" }, shot with { OnShoot = [shot] } })
         await Reject(() => CardValidator.Validate(card with { Forms = [form, form with { Effects = [bad] }] }));
     var arrowPower = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.GainArrowSlots, Amount = 1 }] };
-    fool.Validate(card with { Type = ForgeCardType.Power, Forms = [arrowPower, arrowPower] });
+    var power = card with { Type = ForgeCardType.Power, Forms = [arrowPower, arrowPower] };
+    fool.Validate(power);
+    await Reject(() => fool.ValidateGenerated(power with { Tags = ["shoot"] }));
+    await Reject(() => fool.ValidateGenerated(card with { Tags = ["shoot", "shoot"] }));
+    Check(fool.ValidateGenerated(card with { Tags = ["shoot"] }).Tags is null);
     var published = new List<CardDefinition>();
     JsonElement ready = default;
     using var session = new GenerationSession(context.CombatKey, config,
-        new FakeGenerator((_, _) => Task.FromResult(new CardBatch { Cards = [card] })),
+        new FakeGenerator((_, _) => Task.FromResult(new CardBatch { Cards = [card with { Tags = ["wah", "shoot", "cho"] }] })),
         (kind, payload) => { if (kind == "generation_ready") ready = JsonSerializer.SerializeToElement(payload, Wire.Json); },
         cards => published.AddRange(cards));
     Check(session.TryPrefetch(context with { Run = Wire.Decode<JsonElement>("""{"character":"FOOL"}""") }, DateTimeOffset.UtcNow));
     await session.WaitForPendingAsync();
     Check(published.Single().Tags!.SequenceEqual(["wah", "cho"]));
     Check(ready.GetProperty("card_protocol").GetInt32() == 10
-        && ready.GetProperty("card_texts")[0][1].GetString()!.Contains("哇旋律、啾旋律"));
+        && ready.GetProperty("card_texts")[0][1].GetString()!.Contains("伤害3次"));
 });
 await Test("Fool capabilities gate arrows independently and expose native tags and combat observations", async () =>
 {
@@ -1976,6 +1992,7 @@ await Test("Fool capabilities gate arrows independently and expose native tags a
         && combat.GetProperty("enemies")[0].GetProperty("impaled_arrows").GetInt32() == 1);
     string enabled = PromptBuilder.Build(config, context with { Run = shooter, State = state }).System;
     string noArrow = PromptBuilder.Build(config, context with { Run = prismatic, State = state }).System;
+    Check(enabled.Contains("Never put shoot in Card.tags") && enabled.Contains("For the Fool, archery"));
     Check(enabled.Contains("shoot_arrow") && enabled.Contains("melody_gained") && enabled.Contains("on_shoot"));
     Check(!noArrow.Contains("shoot_arrow") && noArrow.Contains("melody_gained") && noArrow.Contains("joy,sadness"));
     var form = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.DislodgeArrow, Target = "enemy" }] };

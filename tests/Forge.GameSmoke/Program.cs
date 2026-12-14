@@ -1624,6 +1624,8 @@ static class Smoke
         var form = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.Block, Amount = new() { Stat = "melody_count" } }] };
         card.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "旋律契约", Type = ForgeCardType.Skill,
             Rarity = ForgeRarity.Common, Tags = ["wah", "cho", "ki"], Forms = [form, form] });
+        Check(card.Title == "哇 啾 叽 旋律契约" && card.RuntimeTitle().GetFormattedText() == card.Title);
+        Check(!card.RuntimeDescriptionText(true).Contains("哇旋律"));
         var rule = new CardRule
         {
             Trigger = new() { Event = RuleEvent.MelodyGained, Where = new() { Melody = "ki" }, Filter = new() { Tag = "wah" } },

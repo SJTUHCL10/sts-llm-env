@@ -46,6 +46,19 @@ public sealed record CharacterMechanics(bool Poison, bool Stars, bool Necrobinde
         "arrow_capacity" or "arrows_available" or "impaled_arrows" => Arrows,
         _ => true
     };
+    public CardDefinition ValidateGenerated(CardDefinition card)
+    {
+        // Models sometimes echo observed metadata. Only discard a redundant inferred tag.
+        if (card?.Tags is { } tags && tags.Count(tag => tag == "shoot") == 1)
+        {
+            var declared = tags.Where(tag => tag != "shoot").ToArray();
+            var normalized = Validate(card with { Tags = declared.Length == 0 ? null : declared });
+            if (!normalized.Forms[0].Shoots) throw new FormatException("shoot requires shoot_arrow in both forms.");
+            return normalized;
+        }
+        return Validate(card!);
+    }
+
     public CardDefinition Validate(CardDefinition card)
     {
         CardValidator.Validate(card);

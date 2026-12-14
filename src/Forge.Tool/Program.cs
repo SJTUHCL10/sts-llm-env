@@ -41,7 +41,7 @@ try
         var batch = await generator.GenerateAsync(PromptBuilder.Build(config, context), default);
         if (batch.Cards.Length != config.GeneratedCardsPerReward) throw new FormatException("Wrong card count.");
         var mechanics = CharacterMechanics.FromRun(context.Run);
-        foreach (var card in batch.Cards) mechanics.Validate(card);
+        batch = batch with { Cards = batch.Cards.Select(mechanics.ValidateGenerated).ToArray() };
         AtomicStore.Write(Path.GetFullPath(output), batch);
         Console.WriteLine($"Generated {batch.Cards.Length} validated cards.");
     }

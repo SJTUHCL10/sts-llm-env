@@ -57,7 +57,8 @@ public sealed class NeowGeneratedCard : CardModel
     protected override bool HasEnergyCostX => ActiveForm.Cost.EnergyX == true;
     public override bool HasStarCostX => ActiveForm.Cost.StarsX == true;
     public override int CanonicalStarCost => HasStarCostX ? 0 : ActiveForm.Cost.Stars ?? -1;
-    public override string Title => _definition.Name + (IsUpgraded ? "+" : "");
+    private string DisplayName => CardText.Title(_definition, LocManager.Instance?.Language is "zhs" or "zht");
+    public override string Title => DisplayName + (IsUpgraded ? "+" : "");
     public override CardPoolModel Pool => (IsMutable ? Owner?.Character.CardPool : null) ?? ModelDb.CardPool<TokenCardPool>();
     public override CardType Type => _definition.Type switch { ForgeCardType.Attack => CardType.Attack, ForgeCardType.Power => CardType.Power, _ => CardType.Skill };
     public override CardRarity Rarity => _definition.Rarity switch { ForgeRarity.Rare => CardRarity.Rare, ForgeRarity.Uncommon => CardRarity.Uncommon, _ => CardRarity.Common };
@@ -250,7 +251,7 @@ public sealed class NeowGeneratedCard : CardModel
     internal LocString RuntimeTitle()
     {
         string key = "NEOWS_COMPANY." + AtomicStore.Key(_payload) + ".title";
-        LocManager.Instance.GetTable("cards").MergeWith(new Dictionary<string, string> { [key] = _definition.Name });
+        LocManager.Instance.GetTable("cards").MergeWith(new Dictionary<string, string> { [key] = DisplayName });
         return new LocString("cards", key);
     }
     internal bool[] BeginUpgradePreview()
