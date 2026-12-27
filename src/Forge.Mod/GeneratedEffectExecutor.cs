@@ -189,6 +189,12 @@ internal static class GeneratedEffectExecutor
             }
             return;
         }
+        // A follow-up shot can run after the last arrow was impaled. Do not roll a target for a skipped shot.
+        if (e.Kind == EffectKind.ShootArrow && (e.Hits?.Value == 0 || !ArrowCmd.PlayerHasAnyArrows(owner)))
+        {
+            c.DamageDealt = 0;
+            return;
+        }
         var enemies = combat?.HittableEnemies.ToArray() ?? [];
         Creature[] targets = e.Target?.Ref switch
         {

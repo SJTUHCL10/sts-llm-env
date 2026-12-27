@@ -58,6 +58,8 @@ internal static class GeneratedEffectPreview
     internal static void Update(NeowGeneratedCard card, int index, DynamicVar variable, CardPreviewMode mode, Creature? target, bool runGlobalHooks)
     {
         var effect = card.ActiveForm.AllEffects[index];
+        // The hovered enemy belongs to the play, not to a separately rolled shot.
+        if (effect.Kind == EffectKind.ShootArrow && effect.Target?.Ref == "random_enemy") target = null;
         bool triggered = index >= card.ActiveForm.ImmediateEffects.Length;
         variable.EnchantedValue = Modify(card, effect, variable.BaseValue, target, mode, false, triggered);
         decimal amount = variable.BaseValue;

@@ -97,7 +97,11 @@ public static class CardValidator
             else Require(e.Target is null || e.Target.Ref is "self" or "enemy" or "all_enemies" or "random_enemy" or "osty" or "event.target" or "event.targets" or "event.actor" or "event.source" or "event.subject", "Invalid creature target.");
             if (e.Kind == EffectKind.Damage) Require(e.Target?.Ref is "enemy" or "all_enemies" or "random_enemy" or "event.target" or "event.targets" or "event.actor" or "event.source" or "event.subject", "Damage needs an enemy/event target.");
             if (e.Kind == EffectKind.ShootArrow)
-                Require(!triggered && depth == 0 && e.Target?.Ref == "enemy" && e.Repeat is null, "shoot_arrow is an immediate single-target action; use hits for multiple hits.");
+            {
+                Require(!triggered, "shoot_arrow cannot be used in a rule.");
+                Require(e.Target?.Ref is "enemy" or "random_enemy", "shoot_arrow requires target:enemy or random_enemy.");
+                Require(e.Repeat is null, "shoot_arrow cannot repeat; use hits for multiple hits.");
+            }
             if (e.Kind == EffectKind.DislodgeArrow)
                 Require(e.Target?.Ref is "enemy" or "random_enemy" or "all_enemies" or "event.target" or "event.targets", "dislodge_arrow needs an enemy target.");
             if (e.Kind is EffectKind.Draw or EffectKind.GainEnergy or EffectKind.GainStars or EffectKind.GainGold or EffectKind.LoseGold or EffectKind.Summon or EffectKind.Forge or EffectKind.Channel or EffectKind.OrbSlots or EffectKind.GainArrowSlots or EffectKind.CreateCard)

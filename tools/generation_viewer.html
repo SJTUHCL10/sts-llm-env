@@ -294,14 +294,16 @@
       const card = effect.card ?? {};
       let source = card.id ? textName(card.id) : filterText(card.filter,card.pool === 'colorless' ? '无色' : '本角色');
       if (card.pool) source += '牌';
-      if (card.pick === 'random') source = '随机'+source;
+      if (card.pick === 'random' && card.pool === 'character' && card.filter?.tag === 'shoot'
+          && Object.entries(card.filter).every(([key,value]) => key === 'tag' || value == null)) source = '随机的发射牌';
+      else if (card.pick === 'random') source = '随机'+source;
       if (card.upgraded) source += '+';
       if (card.pick === 'choose') source = '从'+(card.options ?? 3)+'张随机'+source+'中选择1张';
       const destination = effect.to ? '你的'+pileText(effect.to)+(effect.to === 'draw' ? ({bottom:'底部',random:'随机位置'}[effect.position] ?? '顶部') : '') : '';
       let text;
       switch (effect.kind) {
         case 'damage': text = (effect.actor === 'osty' ? '奥斯提' : '')+(effect.target === 'enemy' ? '' : '对'+target)+'造成'+n+'点伤害。'; break;
-        case 'shoot_arrow': text = '发射一支箭矢，造成'+n+'点伤害'+(effect.hits == null ? '' : numberText(effect.hits,cost)+'次')+'。'; break;
+        case 'shoot_arrow': text = (effect.target === 'random_enemy' ? '向随机敌人' : '')+'发射一支箭矢，造成'+n+'点伤害'+(effect.hits == null ? '' : numberText(effect.hits,cost)+'次')+'。'; break;
         case 'gain_arrow_slots': text = '本场战斗增加'+n+'个箭位。'; break;
         case 'dislodge_arrow': text = '使'+target+'身上'+(effect.count == null ? '所有' : '至多'+numberText(effect.count,cost)+'支')+'你的箭矢松脱。'; break;
         case 'block': text = (self ? '' : target)+'获得'+n+'点格挡。'; break;

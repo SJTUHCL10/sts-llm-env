@@ -1563,6 +1563,31 @@ static class Smoke
             owner.Gold = 0; FatalCapture.EndAfterKill = true;
             Execute(enemy);
             Check(enemy.IsDead && owner.Gold == 7 && ArrowCmd.GetAvailableArrowCount(owner) == 1);
+            // One slot: killing the original target returns the same arrow before the fatal branch.
+            ResetEnemies(); enemy = Enemy(10);
+            var survivor = Enemy(25);
+            var randomShot = new CardEffect { Kind = EffectKind.ShootArrow, Target = "random_enemy", Amount = 12 };
+            Configure([randomShot with { Target = "enemy", OnFatal = [randomShot] }]);
+            Check(card.TargetType == TargetType.AnyEnemy && card.Tags.Contains(CardTag.Shoot));
+            Execute(enemy);
+            Check(enemy.IsDead && survivor.CurrentHp == 13 && FatalCapture.Attacks == 2
+                && NativeMechanics.ImpaledArrows(survivor, owner) == 1 && ArrowCmd.GetAvailableArrowCount(owner) == 0);
+            Configure([recall], ForgeCardType.Skill); Execute(survivor);
+
+            // A surviving target keeps the arrow, so the nested shot and its payoff both skip.
+            ResetEnemies(); enemy = Enemy(30); owner.Gold = 0;
+            Configure([randomShot with { OnShoot = [randomShot with { OnShoot = [gold] }] }]);
+            Check(card.TargetType == TargetType.Self);
+            Execute(null);
+            Check(enemy.CurrentHp == 18 && FatalCapture.Attacks == 1 && owner.Gold == 0);
+            Configure([recall], ForgeCardType.Skill); Execute(enemy);
+            ResetEnemies(); enemy = Enemy(5);
+            Configure([damage with { OnFatal = [randomShot with { OnShoot = [gold] }] }]);
+            Check(card.Tags.Contains(CardTag.Shoot));
+            Execute(enemy);
+            Check(enemy.IsDead && owner.Gold == 0 && ArrowCmd.GetAvailableArrowCount(owner) == 1);
+            Console.WriteLine("PASS fatal retargeting reuses recovered arrows and skips missing targets or arrows");
+
             if (!wasInHand) hand.RemoveInternal(card);
             Console.WriteLine("PASS native cross-character arrow slots, aim preview, multi-hit shot, recall and fatal payoff ordering");
 
@@ -1605,6 +1630,15 @@ static class Smoke
             Execute(null);
             Check(owner.PlayerCombatState.Arrows.Count == 3 && ArrowCmd.GetAvailableArrowCount(owner) == 3);
             Console.WriteLine("PASS native arrow events observe release, impalement and pre-return dislodge; premature death returns the arrow without claiming Fatal");
+
+            ResetEnemies(); enemy = Enemy(40); owner.Gold = 0;
+            Configure([randomShot with { OnShoot = [randomShot with { Hits = 2, OnShoot = [gold] }] }]);
+            Execute(null);
+            Check(FatalCapture.Attacks == 2 && enemy.CurrentHp == 4 && owner.Gold == 7
+                && ArrowCmd.GetAvailableArrowCount(owner) == 1 && NativeMechanics.ImpaledArrows(enemy, owner) == 2);
+            Configure([recall], ForgeCardType.Skill); Execute(enemy);
+            Check(ArrowCmd.GetAvailableArrowCount(owner) == 3);
+            Console.WriteLine("PASS on_shoot nested multi-hit shots consume one arrow per shot and resolve their own payoffs");
 
             ResetEnemies(); Enemy(20);
             var sad = combat.CreateCard(NativeMechanics.Card("sadness"), owner); hand.AddInternal(sad);

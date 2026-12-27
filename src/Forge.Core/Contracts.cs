@@ -310,7 +310,7 @@ public sealed record CardForm
     [JsonIgnore] public ForgeKeyword[] Tags => Keywords ?? [];
     [JsonIgnore] public CardEffect[] ImmediateEffects => CardEffect.Flatten(Immediate).ToArray();
     [JsonIgnore] public CardEffect[] AllEffects => CardEffect.Flatten(Immediate.Concat(Listeners.SelectMany(r => r.Effects))).ToArray();
-    [JsonIgnore] public bool Shoots => Immediate.Any(effect => effect.Kind == EffectKind.ShootArrow);
+    [JsonIgnore] public bool Shoots => ImmediateEffects.Any(effect => effect.Kind == EffectKind.ShootArrow);
     [JsonIgnore] public bool AttacksWithOsty => AllEffects.Any(effect => effect.Actor == "osty");
     public bool IsImmediateRoot(int index)
     {

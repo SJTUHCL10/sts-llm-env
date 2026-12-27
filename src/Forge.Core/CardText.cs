@@ -409,7 +409,10 @@ public static class CardText
         string source = e.Card?.Id is { } id ? Name(id, chinese) : Filter(e.Card?.Filter, chinese, resource,
             e.Card?.Pool == "colorless" ? chinese ? "无色" : "Colorless " : chinese ? "本角色" : "character ");
         if (e.Card?.Pool is not null) source += chinese ? "牌" : "cards";
-        if (e.Card?.Pick == SelectionMode.Random) source = (chinese ? "随机" : "random ") + source;
+        if (chinese && e.Card is { Pool: "character", Pick: SelectionMode.Random }
+            && e.Card.Filter == new CardFilter { Tag = "shoot" })
+            source = "随机的发射牌";
+        else if (e.Card?.Pick == SelectionMode.Random) source = (chinese ? "随机" : "random ") + source;
         if (e.Card?.Upgraded == true) source += "+";
         if (highlightUpgrade && e.Card?.Upgraded == true && upgradeBaseline?.Card?.Upgraded != true)
             source = "[green]" + source + "[/green]";
@@ -421,7 +424,7 @@ public static class CardText
             EffectKind.LoseMaxHp => $"{(e.Target?.Ref is null or "self" ? "" : target)}减少{quantity}最大生命。",
             EffectKind.GainGold => $"获得{ChineseQuantity(n, "枚")}金币。",
             EffectKind.LoseGold => $"失去{ChineseQuantity(n, "枚")}金币。",
-            EffectKind.ShootArrow => $"发射一支箭矢，造成{quantity}伤害{(e.Hits is null or { Value: 1 } ? "" : Quantity("hits", e.Hits) + "次")}。",
+            EffectKind.ShootArrow => $"{(e.Target?.Ref == "random_enemy" ? "向随机敌人" : "")}发射一支箭矢，造成{quantity}伤害{(e.Hits is null or { Value: 1 } ? "" : Quantity("hits", e.Hits) + "次")}。",
             EffectKind.GainArrowSlots => $"额外获得{n}支箭矢。",
             EffectKind.DislodgeArrow => $"使{target}身上{(e.Count is null ? "所有" : $"至多{Quantity("count", e.Count)}支")}箭矢松脱。",
             EffectKind.Block when e.Amount?.Stat == "damage_dealt" && n == Name("damage_dealt", true) =>
@@ -433,7 +436,7 @@ public static class CardText
         {
             EffectKind.GainMaxHp => $"{target} gains {n} Max HP.", EffectKind.LoseMaxHp => $"{target} loses {n} Max HP.",
             EffectKind.GainGold => $"Gain {n} Gold.", EffectKind.LoseGold => $"Lose {n} Gold.",
-            EffectKind.ShootArrow => $"Shoot an Arrow to deal {n} damage{(e.Hits is null or { Value: 1 } ? "" : " " + Quantity("hits", e.Hits) + " time(s)")}.",
+            EffectKind.ShootArrow => $"Shoot an Arrow{(e.Target?.Ref == "random_enemy" ? " at a random enemy" : "")} to deal {n} damage{(e.Hits is null or { Value: 1 } ? "" : " " + Quantity("hits", e.Hits) + " time(s)")}.",
             EffectKind.GainArrowSlots => $"Gain {n} Arrow slot(s) this combat.",
             EffectKind.DislodgeArrow => $"Dislodge {(e.Count is null ? "all" : "up to " + Quantity("count", e.Count))} of your Arrows from {target}.",
             EffectKind.Damage => $"{(e.Actor == "osty" ? "Osty: " : "")}Deal {n} damage to {target}.", EffectKind.Block => e.Target?.Ref is null or "self" ? $"Gain {n} Block." : $"{target} gains {n} Block.", EffectKind.Draw => $"Draw {n} cards.", EffectKind.GainEnergy => $"Gain {Resource("energy", n, false, resource)}.", EffectKind.GainStars => $"Gain {Resource("stars", n, false, resource)}.", EffectKind.ApplyPower => $"Apply {n} {Name(e.Power!, false)} to {target}.", EffectKind.Discard => $"Discard {target}.", EffectKind.Exhaust => $"Exhaust {target}.", EffectKind.Move => $"Move {target} to {destination}.", EffectKind.Select => $"Select {target}.", EffectKind.Upgrade => $"Upgrade {target}.", EffectKind.Copy => $"Add {Quantity("count", e.Count)} copies of {target} to {destination}.", EffectKind.Transform => $"Transform {target} into {source}.", EffectKind.CreateCard => e.Card?.Pick == SelectionMode.Choose ? $"{source}; add it to {destination}. Repeat {Quantity("count", e.Count)} times." : $"Add {Quantity("count", e.Count)} {source} to {destination}.", EffectKind.Play => $"Auto-play {target}.", EffectKind.AddKeyword => $"Give {target} {e.Keyword}.", EffectKind.RemoveKeyword => $"Remove {e.Keyword} from {target}.", EffectKind.SetCost => $"Set {target}'s cost to {Resource("energy", n, false, resource)} for this {e.Until.ToString()!.ToLowerInvariant()}.", EffectKind.Summon => $"Summon {n}.", EffectKind.Forge => $"Forge {n}.", EffectKind.Channel => $"Channel {n} {Name(e.Orb!, false)} orbs.", EffectKind.Evoke => $"Evoke {target}{(e.Remove == false ? " without removing it" : "")}.", EffectKind.OrbPassive => $"Trigger {target}'s passive.", EffectKind.OrbSlots => OrbSlots(n, false), EffectKind.Heal => $"Heal {target} for {n} HP.", EffectKind.LoseHp => $"{target} loses {n} HP.", _ => throw new InvalidOperationException()

@@ -12,7 +12,10 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
     private readonly ColorRect _shade = new() { Color = new Color("060912ae"), MouseFilter = Control.MouseFilterEnum.Stop };
     private readonly Window _window = new() { Name = "NeowsCompanyOptions", Visible = false, Transient = true,
         Exclusive = true, Borderless = true, Unresizable = true, ProcessMode = Node.ProcessModeEnum.Always };
-    private readonly Label _status = Text("", 16, Aqua);
+    private float _scale = 1;
+    private int Px(int value) => Mathf.RoundToInt(value * _scale);
+    private Vector2 Size(int width, int height) => new(Px(width), Px(height));
+    private Label _status = null!;
     private readonly Texture2D _grip = SliderGrip();
     private readonly List<Func<ForgeConfig, ForgeConfig>> _edits = [];
     private readonly Dictionary<Mechanic, Button> _groups = new();
@@ -43,27 +46,30 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
         return ImageTexture.CreateFromImage(image);
     }
 
-    private static Label Text(string title, int size = 19, Color? color = null)
+    private Label Text(string title, int size = 19, Color? color = null)
     {
         var label = new Label { Text = title, VerticalAlignment = VerticalAlignment.Center };
-        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeFontSizeOverride("font_size", Px(size));
         label.AddThemeColorOverride("font_color", color ?? Ivory);
         return label;
     }
 
-    internal static Button ActionButton(string title, bool primary = false)
+    private Button ActionButton(string title, bool primary = false) => StyledButton(title, primary, _scale);
+
+    internal static Button StyledButton(string title, bool primary = false, float scale = 1)
     {
-        var button = new Button { Text = title, CustomMinimumSize = new(0, 40) };
-        button.AddThemeFontSizeOverride("font_size", 18);
+        int pad = Mathf.RoundToInt(15 * scale);
+        var button = new Button { Text = title, CustomMinimumSize = new(0, 40 * scale) };
+        button.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(18 * scale));
         button.AddThemeColorOverride("font_color", primary ? Ink : Ivory);
         button.AddThemeColorOverride("font_hover_color", Gold);
         button.AddThemeColorOverride("font_pressed_color", Gold);
         button.AddThemeStyleboxOverride("focus", Surface(Colors.Transparent, new("ceac69"), 0));
-        button.AddThemeStyleboxOverride("normal", primary ? Surface(Gold, new("ffebac"), 15) : Surface(new("243442"), Edge, 15));
-        button.AddThemeStyleboxOverride("hover", Surface(new("354858"), Gold, 15));
-        button.AddThemeStyleboxOverride("pressed", Surface(new("21504f"), Aqua, 15));
-        button.AddThemeStyleboxOverride("hover_pressed", Surface(new("295f5f"), Gold, 15));
-        button.AddThemeStyleboxOverride("disabled", Surface(new("1a252f"), new("283a46"), 15));
+        button.AddThemeStyleboxOverride("normal", primary ? Surface(Gold, new("ffebac"), pad) : Surface(new("243442"), Edge, pad));
+        button.AddThemeStyleboxOverride("hover", Surface(new("354858"), Gold, pad));
+        button.AddThemeStyleboxOverride("pressed", Surface(new("21504f"), Aqua, pad));
+        button.AddThemeStyleboxOverride("hover_pressed", Surface(new("295f5f"), Gold, pad));
+        button.AddThemeStyleboxOverride("disabled", Surface(new("1a252f"), new("283a46"), pad));
         return button;
     }
 
@@ -73,28 +79,28 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
         return node;
     }
 
-    private static HBoxContainer Row(Node parent, int gap = 12)
+    private HBoxContainer Row(Node parent, int gap = 12)
     {
         var row = Add(parent, new HBoxContainer());
-        row.AddThemeConstantOverride("separation", gap);
+        row.AddThemeConstantOverride("separation", Px(gap));
         return row;
     }
 
-    private static VBoxContainer Column(Node parent, int gap = 10)
+    private VBoxContainer Column(Node parent, int gap = 10)
     {
         var box = Add(parent, new VBoxContainer { SizeFlagsHorizontal = Grow });
-        box.AddThemeConstantOverride("separation", gap);
+        box.AddThemeConstantOverride("separation", Px(gap));
         return box;
     }
 
-    private static PanelContainer Panel(Node parent, Color fill, Color edge, int padding)
+    private PanelContainer Panel(Node parent, Color fill, Color edge, int padding)
     {
         var panel = Add(parent, new PanelContainer());
-        panel.AddThemeStyleboxOverride("panel", Surface(fill, edge, padding));
+        panel.AddThemeStyleboxOverride("panel", Surface(fill, edge, Px(padding), Px(7)));
         return panel;
     }
 
-    private static void Note(Node parent, string title, Color? color = null)
+    private void Note(Node parent, string title, Color? color = null)
     {
         var label = Add(parent, Text(title, 17, color ?? Muted));
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -121,8 +127,12 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
             _shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
             menu.AddChild(_window);
             var screen = _window.IsEmbedded() ? menu.GetViewport().GetVisibleRect().Size : (Vector2)menu.GetWindow().Size;
-            float scale = Math.Min(screen.X / 1050, screen.Y / 780) * .92f;
-            _window.PopupCentered((Vector2I)(new Vector2(1050, 780) * Math.Min(1.6f, scale)));
+            float scale = Math.Min(1.6f, Math.Min(screen.X / 1050, screen.Y / 780) * .92f);
+            _window.PopupCentered((Vector2I)(new Vector2(1050, 780) * scale));
+            // Rasterize text and lay out controls directly in window pixels, without stretching cached glyphs.
+            _scale = Math.Min(_window.Size.X / 1050f, _window.Size.Y / 780f);
+            _window.Theme.DefaultFontSize = Px(18);
+            _status = Text("", 16, Aqua);
             Build();
         }
         catch { Close(); throw; }
@@ -139,9 +149,7 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
     {
         var config = runtime.Defaults;
         var frame = Panel(_window, Ink, Gold, 30);
-        // Embedded subwindows can ignore Window.ContentScaleMode. Scale the control tree and hit regions together.
-        frame.Size = new(1050, 780);
-        frame.Scale = (Vector2)_window.Size / frame.Size;
+        frame.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         var body = Column(frame, 15);
         var header = Row(body);
         Add(header, Text("◆", 23, Aqua));
@@ -211,7 +219,7 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
         Advanced(advanced, config);
         Select(0);
 
-        Add(body, new ColorRect { Color = Edge, CustomMinimumSize = new(0, 1) });
+        Add(body, new ColorRect { Color = Edge, CustomMinimumSize = Size(0, 1) });
         var footer = Row(body);
         var reload = Add(footer, ActionButton(T("重新读取配置", "Reload file")));
         reload.TooltipText = T("读取 config.json 并放弃未保存的修改", "Load config.json and discard unsaved edits");
@@ -260,7 +268,7 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
     private string[] TimingNames() => [T("战斗中预生成", "Prefetch"), T("结算时等待", "Wait on reward")];
     private string[] ModeNames() => [T("自动", "Automatic"), T("自定义扩展", "Custom + expansion"), T("完全自定义", "Custom only")];
 
-    private static HBoxContainer Field(Node page, string title)
+    private HBoxContainer Field(Node page, string title)
     {
         var row = Row(Panel(page, new("1c2935"), new("2a3d49"), 12));
         Add(row, Text(title)).SizeFlagsHorizontal = Grow;
@@ -271,20 +279,20 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
     {
         var row = Field(page, title);
         var slider = Add(row, new HSlider { MinValue = min, MaxValue = max, Step = 1, Value = value,
-            CustomMinimumSize = new(245, 30), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
+            CustomMinimumSize = Size(245, 30), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter });
         foreach (string icon in new[] { "grabber", "grabber_highlight" }) slider.AddThemeIconOverride(icon, _grip);
         var track = Surface(new("0c151e"), Edge, 3, 3);
-        track.ContentMarginTop = track.ContentMarginBottom = 5;
+        track.ContentMarginTop = track.ContentMarginBottom = Px(5);
         slider.AddThemeStyleboxOverride("slider", track);
         slider.AddThemeStyleboxOverride("grabber_area", Surface(new("3f918b"), Aqua, 3, 3));
-        var number = Add(row, new SpinBox { MinValue = min, MaxValue = max, Step = 1, Value = value, CustomMinimumSize = new(128, 36) });
+        var number = Add(row, new SpinBox { MinValue = min, MaxValue = max, Step = 1, Value = value, CustomMinimumSize = Size(128, 36) });
         slider.Share(number);
         _edits.Add(c => change(c, (int)number.Value));
     }
 
     private OptionButton Choice(Node page, string title, string[] labels, int selected, Func<ForgeConfig, int, ForgeConfig> change)
     {
-        var choice = Add(Field(page, title), new OptionButton { CustomMinimumSize = new(385, 38), FitToLongestItem = false });
+        var choice = Add(Field(page, title), new OptionButton { CustomMinimumSize = Size(385, 38), FitToLongestItem = false });
         foreach (string label in labels) choice.AddItem(label);
         choice.Selected = selected;
         _edits.Add(c => change(c, choice.Selected));
@@ -293,7 +301,7 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
 
     private void Flag(Node page, string title, bool value, Func<ForgeConfig, bool, ForgeConfig> change)
     {
-        var check = Add(Field(page, title), new CheckButton { ButtonPressed = value, CustomMinimumSize = new(68, 36) });
+        var check = Add(Field(page, title), new CheckButton { ButtonPressed = value, CustomMinimumSize = Size(68, 36) });
         _edits.Add(c => change(c, check.ButtonPressed));
     }
 
@@ -338,11 +346,11 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
         })
         {
             var row = Row(Panel(page, new("1c2935"), new("314353"), 12), 9);
-            Add(row, Text(title, 19, new Color(color))).CustomMinimumSize = new(165, 40);
+            Add(row, Text(title, 19, new Color(color))).CustomMinimumSize = Size(165, 40);
             foreach (var group in groups.Where(g => mask.HasFlag(g.Id)))
             {
                 var button = Add(row, ActionButton(group.Title));
-                button.CustomMinimumSize = new(188, 42);
+                button.CustomMinimumSize = Size(188, 42);
                 button.ToggleMode = true;
                 button.TooltipText = group.Tip;
                 button.ButtonPressed = initial.Enabled.Contains(group.Id);
@@ -389,7 +397,7 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
         Add(page, Text(string.IsNullOrEmpty(provider.ResolveKey()) ? T("◇  未配置密钥", "◇  No API key configured")
             : T("◆  已配置密钥", "◆  API key configured"), 17, Aqua));
         LineEdit Input(string title, string value) => Add(Field(page, title), new LineEdit
-            { Text = value, CustomMinimumSize = new(575, 38), ClearButtonEnabled = true });
+            { Text = value, CustomMinimumSize = Size(575, 38), ClearButtonEnabled = true });
         var url = Input(T("服务地址", "API base URL"), provider.BaseUrl);
         var model = Input(T("模型名称", "Model"), provider.Model);
         var temperature = Input(T("温度（留空使用服务默认值）", "Temperature (blank for default)"),

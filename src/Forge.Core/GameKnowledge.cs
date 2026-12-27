@@ -41,7 +41,7 @@ public static class GameKnowledge
             notes.Add("- Glass (玻璃, glass): starts at 4; passive deals its current Focus-modified value to ALL enemies at turn end; each positive activation (including orb_passive) reduces its base value by 1, minimum 0. Evoke deals twice its current Focus-modified value to ALL enemies.");
         }
         if (mechanics.Melodies)
-            notes.Add("Wah (哇), Cho (啾) and Ki (叽) are Melodies granted by playing cards with those tags. Each kind counts once and is available to the play that grants it. Melodies clear at turn change or when an effect makes you lose all Melodies.");
+            notes.Add("Wah (哇), Cho (啾) and Ki (叽) are Melodies granted by playing cards with those tags. As design tendencies, Wah favors damage, Cho favors Block, and Ki favors other effects such as draw, energy or card manipulation. These are not requirements. Each kind counts once and is available to the play that grants it. Melodies clear at turn change or when an effect makes you lose all Melodies.");
         if (mechanics.Emotions)
             notes.Add("Joy (喜悦) is a free Exhaust Skill that gives energy and draws; Sadness (悲伤) is an unplayable Retain status.");
         if (mechanics.Stretch)

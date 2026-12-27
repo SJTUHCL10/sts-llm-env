@@ -43,7 +43,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 | set_cost | 卡牌目标、amount、until:turn 或 combat |
 | summon / forge / channel / orb_slots | amount；channel 还需 orb |
 | evoke / orb_passive | 球目标；evoke 可用 remove:false |
-| shoot_arrow | 即时攻击的根动作，target:enemy、每段 amount、hits 默认为 1；可用 on_shoot 和 on_fatal |
+| shoot_arrow | 攻击牌即时动作，target 为 enemy 或 random_enemy，hits 默认为 1。可嵌套在 on_shoot 和 on_fatal，禁用 rules 和 repeat |
 | gain_arrow_slots | amount 个本场战斗箭位，每个新箭位自带一支箭 |
 | dislodge_arrow | 敌人、随机敌人、全体敌人或事件目标；按敌人取回自己的箭，count 省略则全部取回 |
 
@@ -62,7 +62,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 
 伤害前记录各目标的原生 `ShouldOwnerDeathTriggerFatal()`，伤害后使用 `DamageResult.WasTargetKilled` 判断本次伤害是否击杀符合斩杀资格的目标；随从和原生特殊敌人的限制沿用游戏。每次 damage 动作最多执行一次斩杀组，全体伤害击杀多名敌人也只执行一次，包括因条件或目标数值不同而拆开的原生命令。repeat 的每次伤害独立判定；跳过或未击杀不触发。
 
-斩杀组在伤害动作内部执行，击杀最后一个敌人仍完成已触发的组。组内可以继续使用带斩杀的 `damage`，`shoot_arrow` 限于即时根动作。组继承当前打出或规则的选定目标、事件数据和来源牌。结束阶段各动作能否生效由原生命令决定，玩家死亡后停止结算。
+斩杀组在伤害动作内部执行，击杀最后一个敌人仍完成已触发的组。组内可以继续使用带斩杀的 `damage`。攻击牌的即时分支还可继续发射箭矢。组继承当前打出或规则的选定目标、事件数据和来源牌。结束阶段各动作能否生效由原生命令决定，玩家死亡后停止结算。
 
 嵌套组可读取外层绑定，组内新增绑定在离开时释放。嵌套最多六层，子动作计入形态和规则的总数，运行共享 4096 次操作预算。前序槽位先编号父动作，再编号 `on_fatal`，随后编号 `on_shoot`。斩杀收益里的 `damage_dealt` 是最近一次攻击动作的总伤害。
 
@@ -70,6 +70,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 
 - `wah/cho/ki` 对应哇、啾、叽。即时效果能读到本牌获得的旋律，原生效果清空旋律后可以在同一回合重新获得。`{stat:"melody_count"}` 读取目前持有的不同旋律数，`{stat:"melody",id:"ki"}` 读取是否持有叽（0 或 1）。`melody_gained` 在获得旋律的牌打出后触发，携带来源牌和 `event_amount:1`，可用 `where.melody` 筛选。
 - `arrow_capacity` 读取总箭位，`arrows_available` 读取可用箭数，`{stat:"impaled_arrows",of:"target"}` 读取目标身上自己的箭数。愚者有原生初始箭位，其他角色可以在射击牌进入进行中的战斗牌堆时获得首个箭位。射击用掉一支箭，`hits` 表示该次攻击的段数，计算结果为零时跳过。瞄准 `aim` 沿用原生攻击修正，拉伸 `stretch` 沿用原生格挡修正，两者都施加给自己。
+- 每次 `shoot_arrow` 独立检查可用箭矢，`hits` 只消耗一支箭并命中同一目标。即使只有嵌套射击，两种形态也都需要带射击动作，自动推断发射标签。`enemy` 仍指打牌时的指定目标，已死亡时不会自动转火。`random_enemy` 每箭从当前可命中敌人中随机选择一个。没有箭或目标时跳过该箭及其收益。
 - `on_shoot` 在原生射击命令返回成功后运行一次，晚于同一箭攻击的 `on_fatal`，受普通战斗结束规则约束。提前死亡使已发射的箭退回时，原生命令仍可能返回成功；此时斩杀组须由这次箭攻击实际击杀才会执行。
 - `arrow_shot` 只观察实际发射，`arrow_impaled` / `arrow_dislodged` 携带受影响的生物。三种事件的 `event_amount` 都为 1，来源牌可能为空。松脱事件发生在该支箭恢复可用之前。
 - `joy/sadness` 可用作固定来源和 ID 筛选。喜悦可升级，悲伤为保留、不可打出的原生状态，固定来源可创建悲伤。使用 `exhaust.as` 命名消耗结果，再用 `{stat:"result_count",id:"spent"}` 读取同组前序动作实际消耗的张数，未发生消耗时为 0。

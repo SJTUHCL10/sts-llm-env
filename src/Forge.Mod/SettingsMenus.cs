@@ -22,7 +22,7 @@ internal static class SettingsMenus
         bool main = menu is NMainMenu;
         var visibility = main ? menu.GetNodeOrNull<Control>("MainMenuTextButtons") ?? menu : menu;
         bool chinese = LocManager.Instance?.Language is "zhs" or "zht";
-        var button = SettingsWindow.ActionButton(chinese ? "涅奥的陪伴  ·  设置" : "Neow’s Company  ·  Settings");
+        var button = SettingsWindow.StyledButton(chinese ? "涅奥的陪伴  ·  设置" : "Neow’s Company  ·  Settings");
         button.Name = "NeowsCompanySettings";
         button.CustomMinimumSize = new(248, 54);
         menu.AddChild(button);

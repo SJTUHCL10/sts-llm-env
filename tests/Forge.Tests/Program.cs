@@ -2151,7 +2151,7 @@ await Test("Fool cards round trip with shared tags and both ordered shot payoff 
     await Reject(() => CardValidator.Validate(card with { Tags = ["shoot"] }));
     await Reject(() => CardValidator.Validate(card with { Forms = [form, form with { Effects = [new() { Kind = EffectKind.Damage, Target = "enemy", Amount = 7 }] }] }));
     await Reject(() => CardValidator.Validate(card with { Type = ForgeCardType.Skill }));
-    foreach (var bad in new[] { shot with { Repeat = 2 }, shot with { Target = "all_enemies" }, shot with { As = "fired" }, shot with { OnShoot = [shot] } })
+    foreach (var bad in new[] { shot with { Repeat = 2 }, shot with { Target = "all_enemies" }, shot with { As = "fired" }, shot with { OnShoot = [shot with { Repeat = 1 }] } })
         await Reject(() => CardValidator.Validate(card with { Forms = [form, form with { Effects = [bad] }] }));
     var arrowPower = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.GainArrowSlots, Amount = 1 }] };
     var power = card with { Type = ForgeCardType.Power, Forms = [arrowPower, arrowPower] };
@@ -2170,6 +2170,43 @@ await Test("Fool cards round trip with shared tags and both ordered shot payoff 
     Check(published.Single().Tags!.SequenceEqual(["wah", "cho"]));
     Check(ready.GetProperty("card_protocol").GetInt32() == 10
         && ready.GetProperty("card_texts")[0][1].GetString()!.Contains("伤害3次"));
+});
+await Test("random Shoot cards use the native short wording without hiding other constraints", () =>
+{
+    var source = new CardSource { Pool = "character", Pick = SelectionMode.Random, Filter = new() { Tag = "shoot" } };
+    string Render(CardSource card) => CardText.RenderEffect(new() { Kind = EffectKind.Transform, Target = "selected:chosen", Card = card }, true);
+    Check(Render(source).Contains("变化为随机的发射牌。"));
+    Check(Render(source with { Upgraded = true }).Contains("随机的发射牌+"));
+    Check(Render(source with { Filter = new() { Tag = "shoot", Rarity = ForgeRarity.Rare } }).Contains("稀有本角色牌"));
+    Check(Render(source with { Pool = "colorless" }).Contains("无色牌"));
+    return Task.CompletedTask;
+});
+await Test("melody design guidance and fatal shot follow-ups match the available actions", () =>
+{
+    var system = PromptBuilder.Build(config, context with { Run = JsonSerializer.SerializeToElement(new { character = "FOOL" }) }).System;
+    Check(system.Contains("Wah favors damage, Cho favors Block, and Ki favors other effects"));
+    Check(system.Contains("including nested on_fatal and on_shoot") && system.Contains("on_fatal:[{kind:shoot_arrow,target:random_enemy"));
+    var shot = new CardEffect { Kind = EffectKind.ShootArrow, Target = "enemy", Amount = 12 };
+    CardDefinition Card(CardEffect action) => valid with { Forms = valid.Forms.Select(f => f with { Effects = [action] }).ToArray() };
+    var follow = shot with { Target = "random_enemy" };
+    var archery = new CharacterMechanics(Mechanic.Archery);
+    var chained = archery.ValidateGenerated(Card(shot with { OnFatal = [follow] }));
+    Check(CardText.Render(chained, true).Contains("斩杀时，向随机敌人发射一支箭矢，造成12点伤害。"));
+    Check(CardText.Render(chained, false).Contains("Shoot an Arrow at a random enemy"));
+    archery.ValidateGenerated(Card(follow with { OnShoot = [shot] }));
+    var nested = Card(shot with { Kind = EffectKind.Damage, OnFatal = [follow with { OnShoot = [follow] }] });
+    Check(archery.ValidateGenerated(Wire.Decode<CardDefinition>(Wire.Encode(nested))).EffectiveTags.SequenceEqual(["shoot"]));
+    Throws<FormatException>(() => new CharacterMechanics().ValidateGenerated(nested));
+    Throws<FormatException>(() => CardValidator.Validate(nested with { Type = ForgeCardType.Skill }));
+    Throws<FormatException>(() => CardValidator.Validate(nested with { Forms = [nested.Forms[0], valid.Forms[1]] }));
+    Throws<FormatException>(() => CardValidator.Validate(Card(shot with { OnFatal = [follow with { Repeat = 2 }] })));
+    foreach (var invalid in new[] { follow, follow with { Kind = EffectKind.Damage, OnFatal = [follow] } })
+    {
+        var rule = new CardRule { Trigger = new() { Event = RuleEvent.TurnStart }, Effects = [invalid] };
+        Throws<FormatException>(() => CardValidator.Validate(valid with { Forms = valid.Forms.Select(f => f with { Rules = [rule] }).ToArray() }));
+    }
+    CardValidator.Validate(Card(shot with { OnFatal = [follow with { Kind = EffectKind.Damage }] }));
+    return Task.CompletedTask;
 });
 await Test("Fool capabilities gate arrows independently and expose native tags and combat observations", async () =>
 {
