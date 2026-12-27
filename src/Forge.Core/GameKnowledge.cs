@@ -12,24 +12,42 @@ public static class GameKnowledge
             "Synergy and tradeoffs / 协同与取舍: Simple attacks, defensive skills, draw, energy, card manipulation, debuffs and persistent powers are equally valid building blocks. HP loss and healing trade immediate survival against payoff; permanent HP or gold changes affect the whole run. Use observed cards and relics to judge support for an engine; a mechanic being available alone does not establish synergy."
         };
         if (mechanics.Poison)
-            notes.Add("Silent / 静默猎手: Shivs are temporary attack cards that support repeated attack plays and Strength scaling. Poison damages at the start of the affected creature's turn and then decreases; it supports sustained damage without relying on Attack modifiers. Draw/discard can improve card access and trigger existing discard payoffs, while Dexterity and Weak support defense. Sly (奇巧) plays a card for free when it is discarded from Hand before the end of your turn. Discard, draw and Sly can work together.");
+            notes.Add("Poison (中毒) damages at the start of the affected creature's turn and then decreases. It supports sustained damage without relying on Attack modifiers.");
+        if (mechanics.Shiv)
+            notes.Add("Shivs (小刀) are temporary attack cards that support repeated attack plays and Strength scaling.");
+        if (mechanics.Sly)
+            notes.Add("Sly (奇巧) plays a card for free when it is discarded from Hand before the end of your turn. Draw and discard can support Sly and discard payoffs.");
         if (mechanics.Stars)
-            notes.Add("Regent / 储君: Stars (星) are separate from energy, persist between turns within combat, and are not automatically refilled each turn. Star costs need a source of Stars. Forge (铸造) adds damage to the native Sovereign Blade (君王之剑); the first Forge each combat adds the Blade to Hand. The Blade has Retain and can be played again after drawing it back. This is combat scaling, not a permanent deck upgrade. Minion cards (仆从牌) are temporary playable cards, not allied creatures. Native base forms: minion_strike (仆从打击) costs 0, deals 6 damage and draws 1; minion_sacrifice (仆从捐躯) costs 0 and gains 7 Block; minion_dive (仆从俯冲) costs 0 and deals 13 damage. All three Exhaust.");
-        if (mechanics.Necrobinder)
-            notes.Add("Necrobinder / 亡灵契约师: Summon (召唤) brings back Osty (奥斯提) with the summoned HP, or increases his Max HP when already present, for this combat. Osty is an allied creature, not a card or orb; Summon is not an attack. His attacks need an explicit actor:osty damage action. Native base Souls (灵魂) cost 0, draw 2 and Exhaust. Doom (灾厄) is a death threshold: at the end of the enemy turn an enemy dies if its Doom is at least its current HP; Doom is not Poison or immediate damage.");
-        if (mechanics.Defect)
+            notes.Add("Stars (星) are separate from energy, persist between turns within combat, and are not automatically refilled each turn. Star costs need a source of Stars.");
+        if (mechanics.Forge)
+            notes.Add("Forge (铸造) adds damage to the native Sovereign Blade (君王之剑). The first Forge each combat adds the Blade to Hand and counts as card generation. The Blade has Retain and can be played again after drawing it back. This scaling lasts for the combat.");
+        if (mechanics.Generation)
+            notes.Add("Generation payoffs can work with colorless cards, transformations, Debris (碎屑) and Minions. Minion cards (仆从牌) are temporary playable cards. Native base forms: minion_strike (仆从打击) costs 0, deals 6 damage and draws 1; minion_sacrifice (仆从捐躯) costs 0 and gains 7 Block; minion_dive (仆从俯冲) costs 0 and deals 13 damage. All three Exhaust.");
+        if (mechanics.Osty)
+            notes.Add("Summon (召唤) brings back Osty (奥斯提) with the summoned HP, or increases his Max HP when already present, for this combat. Osty is an allied creature. His attacks need an explicit actor:osty damage action.");
+        if (mechanics.Soul)
+            notes.Add("Native base Souls (灵魂) cost 0, draw 2 and Exhaust.");
+        if (mechanics.Doom)
+            notes.Add("Doom (灾厄) is a death threshold. At the end of the enemy turn an enemy dies if its Doom is at least its current HP.");
+        if (mechanics.Status)
+            notes.Add("Status cards such as Wound, Dazed, Slimed, Burn and Void can be generated as drawbacks or transformed into useful cards. Fuel (燃料, fuel) is a 0-cost Skill that gains 1 energy (2 upgraded) and Exhausts.");
+        if (mechanics.Orbs)
         {
-            notes.Add("Defect / 故障机器人: Fuel (燃料, fuel) is a 0-cost Skill that gains 1 energy (2 upgraded) and Exhausts. Orbs occupy slots; channeling into full slots evokes the oldest orb. Channel, evoke and orb_passive are different actions. Orb values below are base values before Focus; Focus modifies Lightning/Frost values, Dark's growth and Glass's current value, but not Plasma.");
+            notes.Add("Orbs occupy slots; channeling into full slots evokes the oldest orb. Channel, evoke and orb_passive are different actions. Orb values below are base values before Focus; Focus modifies Lightning/Frost values, Dark's growth and Glass's current value, but not Plasma.");
             notes.Add("- Lightning (闪电, lightning): passive deals 3 damage to a random enemy at turn end; evoke deals 8 to a random enemy.");
             notes.Add("- Frost (冰霜, frost): passive gains 2 Block at turn end; evoke gains 5 Block.");
             notes.Add("- Dark (黑暗, dark): starts with 6 stored damage; passive adds 6 at turn end; evoke deals stored damage to the lowest-HP enemy.");
             notes.Add("- Plasma (等离子, plasma): passive gains 1 energy at turn start; evoke gains 2 energy.");
             notes.Add("- Glass (玻璃, glass): starts at 4; passive deals its current Focus-modified value to ALL enemies at turn end; each positive activation (including orb_passive) reduces its base value by 1, minimum 0. Evoke deals twice its current Focus-modified value to ALL enemies.");
         }
-        if (mechanics.Fool)
-            notes.Add("Fool / 愚者: Wah (哇), Cho (啾) and Ki (叽) are Melodies granted by playing cards with those tags. Each kind counts once and is available to the play that grants it. Melodies clear at turn change or when an effect makes you lose all Melodies. Joy (喜悦) is a free Exhaust Skill that gives energy and draws; Sadness (悲伤) is an unplayable Retain status. Stretch (拉伸) boosts the next card that grants Block.");
-        if (mechanics.Arrows)
-            notes.Add("Archery / 射箭: Arrow capacity is total slots; available Arrows exclude ones away from the player. The Fool starts with one slot. For the Fool, archery belongs alongside music, performance, Joy and Sadness. Draw Fool names from these themes and the deck, avoiding hunter or Silent imagery. A non-Fool with zero slots gains one when a Shoot card enters an active combat pile. Shooting uses one Arrow for the whole attack, including multiple hits. Aim (瞄准) boosts that attack. The Arrow impales the target and comes back after enough powered attack hits, enemy death, or an explicit Dislodge.");
+        if (mechanics.Melodies)
+            notes.Add("Wah (哇), Cho (啾) and Ki (叽) are Melodies granted by playing cards with those tags. Each kind counts once and is available to the play that grants it. Melodies clear at turn change or when an effect makes you lose all Melodies.");
+        if (mechanics.Emotions)
+            notes.Add("Joy (喜悦) is a free Exhaust Skill that gives energy and draws; Sadness (悲伤) is an unplayable Retain status.");
+        if (mechanics.Stretch)
+            notes.Add("Stretch (拉伸) boosts the next card that grants Block.");
+        if (mechanics.Archery)
+            notes.Add("Archery / 射箭: Arrow capacity is total slots; available Arrows exclude ones away from the player. The Fool starts with one slot. For the Fool, archery belongs alongside music and performance. Draw Fool names from these themes and the deck, avoiding hunter or Silent imagery. A non-Fool with zero slots gains one when a Shoot card enters an active combat pile. Shooting uses one Arrow for the whole attack, including multiple hits. Aim (瞄准) boosts that attack. The Arrow impales the target and comes back after enough powered attack hits, enemy death, or an explicit Dislodge.");
         return string.Join("\n", notes);
     }
 

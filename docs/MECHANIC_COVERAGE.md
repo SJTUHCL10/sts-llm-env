@@ -42,9 +42,21 @@
 
 固定生成别名由 MechanicCatalog/NativeMechanics 共同维护，当前 15 个。其他原生牌可通过卡池 random/choose 和筛选生成。
 
-## 角色可用性
+## 角色机制解锁
 
-角色扩展按原生角色、卡池 ID 或棱彩宝石判断。箭矢另看愚者身份或牌组中的原生射击牌与箭矢来源。生成牌和本场临时箭位不参与开放判定。校验遍历两个形态、规则、筛选及嵌套表达式。
+角色自带下表中对应的全部组，铁甲战士只带通用能力。棱彩宝石开放全部 15 组，包含箭矢。万花筒和事件按实际加入永久牌组的原生牌判断。每次请求重新取并集，生成牌、临时战斗资源、卡池归属均不参与判断。
+
+| 角色 | 机制组 | 单张跨角色牌示例 |
+|---|---|---|
+| 静默猎手 | Poison、Shiv、Sly | ACROBATICS 不开组，BLADE_DANCE 只开 Shiv |
+| 储君 | Stars、Forge、Generation | BULWARK 只开 Forge，THE_SMITH 开 Stars 和 Forge |
+| 亡灵契约师 | Osty、Soul、Doom | DIRGE 开 Osty 和 Soul |
+| 故障机器人 | Orbs、Status | COMPACT 只开 Status，TRASH_TO_TREASURE 两组都开 |
+| 愚者 | Melodies、Emotions、Stretch、Archery | MELODIC_SHOT 开 Melodies 和 Archery |
+
+普通弃牌保持通用，奇巧和 `card_discarded` 收益归 Sly。生成、复制、变化、无色牌池和 `card_generated` 保持通用。仆从与碎屑归 Generation，君王之剑与铸造事件归 Forge，喜悦与悲伤归 Emotions。主动生成或利用常规状态牌、燃料及 `type:status` 筛选归 Status。单纯持有伤口等负面状态牌不解锁 Status。
+
+[NativeCardMechanics.cs](../src/Forge.Core/NativeCardMechanics.cs) 按 v0.115.0 原生 ID 登记，另合并星费用、奇巧关键词和原生标签。新版本应复核原生牌效果，GameSmoke 会核对 ID 和可直接观察的元数据。生成校验遍历两个形态、规则、筛选及嵌套表达式。读取历史存档沿用原协议。
 
 共享操作不按角色优势设为独占；扩展可选，不附加定价、生成权重或强制主题。LLM 看到原生卡说明也只能组合已实现机制。
 

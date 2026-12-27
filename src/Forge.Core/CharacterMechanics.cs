@@ -1,51 +1,111 @@
 using System.Text.Json;
+
 namespace Forge.Core;
 
-public sealed record CharacterMechanics(bool Poison, bool Stars, bool Necrobinder = false, bool Defect = false, bool Fool = false, bool Arrows = false)
+[Flags]
+public enum Mechanic
 {
+    None = 0,
+    Poison = 1 << 0, Shiv = 1 << 1, Sly = 1 << 2,
+    Stars = 1 << 3, Forge = 1 << 4, Generation = 1 << 5,
+    Osty = 1 << 6, Soul = 1 << 7, Doom = 1 << 8,
+    Orbs = 1 << 9, Status = 1 << 10,
+    Melodies = 1 << 11, Emotions = 1 << 12, Stretch = 1 << 13, Archery = 1 << 14,
+    Silent = Poison | Shiv | Sly,
+    Regent = Stars | Forge | Generation,
+    Necrobinder = Osty | Soul | Doom,
+    Defect = Orbs | Status,
+    Fool = Melodies | Emotions | Stretch | Archery,
+    All = Silent | Regent | Necrobinder | Defect | Fool
+}
+
+public sealed record CharacterMechanics(Mechanic Enabled = Mechanic.None)
+{
+    public bool Poison => Enabled.HasFlag(Mechanic.Poison);
+    public bool Shiv => Enabled.HasFlag(Mechanic.Shiv);
+    public bool Sly => Enabled.HasFlag(Mechanic.Sly);
+    public bool Stars => Enabled.HasFlag(Mechanic.Stars);
+    public bool Forge => Enabled.HasFlag(Mechanic.Forge);
+    public bool Generation => Enabled.HasFlag(Mechanic.Generation);
+    public bool Osty => Enabled.HasFlag(Mechanic.Osty);
+    public bool Soul => Enabled.HasFlag(Mechanic.Soul);
+    public bool Doom => Enabled.HasFlag(Mechanic.Doom);
+    public bool Orbs => Enabled.HasFlag(Mechanic.Orbs);
+    public bool Status => Enabled.HasFlag(Mechanic.Status);
+    public bool Melodies => Enabled.HasFlag(Mechanic.Melodies);
+    public bool Emotions => Enabled.HasFlag(Mechanic.Emotions);
+    public bool Stretch => Enabled.HasFlag(Mechanic.Stretch);
+    public bool Archery => Enabled.HasFlag(Mechanic.Archery);
+
     public static CharacterMechanics FromRun(JsonElement run)
     {
-        bool silent = HasId(run, "character", "SILENT"), regent = HasId(run, "character", "REGENT"),
-            necro = HasId(run, "character", "NECROBINDER"), defect = HasId(run, "character", "DEFECT"),
-            fool = HasId(run, "character", "FOOL");
-        bool arrows = fool;
-        if (run.ValueKind == JsonValueKind.Object)
+        if (run.ValueKind != JsonValueKind.Object) return new();
+        var enabled = Text(run, "character") switch
         {
-            if (run.TryGetProperty("relics", out var relics) && relics.ValueKind == JsonValueKind.Array && relics.EnumerateArray().Any(r => HasId(r, "id", "PRISMATIC_GEM")))
-                silent = regent = necro = defect = fool = true;
-            if (run.TryGetProperty("deck", out var deck) && deck.ValueKind == JsonValueKind.Array)
-                foreach (var card in deck.EnumerateArray())
-                {
-                    if (HasId(card, "origin", "generated") || card.ValueKind == JsonValueKind.Object && card.TryGetProperty("generated_definition", out var definition) && definition.ValueKind != JsonValueKind.Null) continue;
-                    silent |= HasId(card, "pool", "SILENT_CARD_POOL"); regent |= HasId(card, "pool", "REGENT_CARD_POOL");
-                    necro |= HasId(card, "pool", "NECROBINDER_CARD_POOL"); defect |= HasId(card, "pool", "DEFECT_CARD_POOL");
-                    fool |= HasId(card, "pool", "FOOL_CARD_POOL") || HasId(card, "id", "JOY") || HasId(card, "id", "SADNESS");
-                    arrows |= HasId(card, "id", "QUIVER") || HasId(card, "id", "BLOT_OUT_THE_SKY")
-                        || card.ValueKind == JsonValueKind.Object && card.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Array
-                        && tags.EnumerateArray().Any(tag => tag.ValueKind == JsonValueKind.String && tag.GetString() is "shoot" or "Shoot");
-                }
-        }
-        return new(silent, regent, necro, defect, fool, arrows);
+            "SILENT" => Mechanic.Silent,
+            "REGENT" => Mechanic.Regent,
+            "NECROBINDER" => Mechanic.Necrobinder,
+            "DEFECT" => Mechanic.Defect,
+            "FOOL" => Mechanic.Fool,
+            _ => Mechanic.None
+        };
+        if (run.TryGetProperty("relics", out var relics) && relics.ValueKind == JsonValueKind.Array
+            && relics.EnumerateArray().Any(r => Text(r, "id") == "PRISMATIC_GEM")) return new(Mechanic.All);
+        if (run.TryGetProperty("deck", out var deck) && deck.ValueKind == JsonValueKind.Array)
+            foreach (var card in deck.EnumerateArray())
+            {
+                if (card.ValueKind != JsonValueKind.Object || Text(card, "origin") == "generated"
+                    || card.TryGetProperty("generated_definition", out var definition) && definition.ValueKind != JsonValueKind.Null) continue;
+                enabled |= NativeCardMechanics.For(card, Text(card, "id"));
+            }
+        return new(enabled);
     }
-    public bool AllowsPower(string id) => id switch { "poison" => Poison, "doom" => Necrobinder, "focus" => Defect, "aim" => Arrows, "stretch" => Fool, _ => true };
+
+    private static string? Text(JsonElement value, string property) =>
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(property, out var item)
+        && item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+
+    public bool AllowsPower(string id) => id switch
+    {
+        "poison" => Poison, "doom" => Doom, "focus" => Orbs,
+        "aim" => Archery, "stretch" => Stretch, _ => true
+    };
+
     public bool AllowsCard(string id) => id switch
     {
-        "soul" => Necrobinder, "shiv" => Poison, "fuel" => Defect, "joy" or "sadness" => Fool,
-        "debris" or "minion_strike" or "minion_sacrifice" or "minion_dive" or "sovereign_blade" => Stars, _ => true
+        "soul" => Soul, "shiv" => Shiv, "joy" or "sadness" => Emotions,
+        "wound" or "dazed" or "slimed" or "burn" or "void" or "fuel" => Status,
+        "debris" or "minion_strike" or "minion_sacrifice" or "minion_dive" => Generation,
+        "sovereign_blade" => Forge, _ => true
     };
+
     public bool AllowsTag(string tag) => tag switch
     {
-        "shiv" => Poison, "minion" => Stars, "osty_attack" => Necrobinder,
-        "wah" or "cho" or "ki" => Fool, "shoot" => Arrows, _ => true
+        "shiv" => Shiv, "minion" => Generation, "osty_attack" => Osty,
+        "wah" or "cho" or "ki" => Melodies, "shoot" => Archery, _ => true
     };
+
+    public bool AllowsEvent(RuleEvent kind) => kind switch
+    {
+        RuleEvent.CardDiscarded => Sly,
+        RuleEvent.Forged => Forge,
+        RuleEvent.StarsGained or RuleEvent.StarsSpent => Stars,
+        RuleEvent.Summoned => Osty,
+        RuleEvent.OrbChanneled or RuleEvent.OrbEvoked => Orbs,
+        RuleEvent.MelodyGained => Melodies,
+        _ when RuleEvents.IsArrowEvent(kind) => Archery,
+        _ => true
+    };
+
     public bool AllowsStat(string stat) => stat switch
     {
         "stars" or "paid_stars" or "event_paid_stars" => Stars,
-        "orb_count" or "orb_capacity" => Defect,
-        "melody_count" or "melody" => Fool,
-        "arrow_capacity" or "arrows_available" or "impaled_arrows" => Arrows,
+        "orb_count" or "orb_capacity" => Orbs,
+        "melody_count" or "melody" => Melodies,
+        "arrow_capacity" or "arrows_available" or "impaled_arrows" => Archery,
         _ => true
     };
+
     public CardDefinition ValidateGenerated(CardDefinition card)
     {
         // Models sometimes echo observed metadata. Only discard a redundant inferred tag.
@@ -66,7 +126,7 @@ public sealed record CharacterMechanics(bool Poison, bool Stars, bool Necrobinde
         foreach (var form in card.Forms)
         {
             if (!Stars && (form.Cost.Stars is not null || form.Cost.StarsX == true)) Unavailable();
-            if (!Poison && form.Tags.Contains(ForgeKeyword.Sly)) Unavailable();
+            if (!Sly && form.Tags.Contains(ForgeKeyword.Sly)) Unavailable();
             foreach (var effect in form.AllEffects)
             {
                 if (effect.Target?.Ref == "osty")
@@ -76,21 +136,20 @@ public sealed record CharacterMechanics(bool Poison, bool Stars, bool Necrobinde
                         throw new FormatException("Native power has no supported effect on Osty.");
                 }
                 if (effect.Power is { } power && !AllowsPower(power) || effect.Card?.Id is { } id && !AllowsCard(id)
-                    || effect.Kind is EffectKind.GainStars or EffectKind.Forge && !Stars
-                    || (effect.Kind == EffectKind.Summon || effect.Actor == "osty" || effect.Target?.Ref == "osty") && !Necrobinder
-                    || effect.Kind is EffectKind.Channel or EffectKind.Evoke or EffectKind.OrbPassive or EffectKind.OrbSlots && !Defect
-                    || effect.Kind is EffectKind.ShootArrow or EffectKind.GainArrowSlots or EffectKind.DislodgeArrow && !Arrows
-                    || effect.Keyword == ForgeKeyword.Sly && !Poison) Unavailable();
+                    || effect.Kind == EffectKind.GainStars && !Stars || effect.Kind == EffectKind.Forge && !Forge
+                    || (effect.Kind == EffectKind.Summon || effect.Actor == "osty" || effect.Target?.Ref == "osty") && !Osty
+                    || effect.Kind is EffectKind.Channel or EffectKind.Evoke or EffectKind.OrbPassive or EffectKind.OrbSlots && !Orbs
+                    || effect.Kind is EffectKind.ShootArrow or EffectKind.GainArrowSlots or EffectKind.DislodgeArrow && !Archery
+                    || effect.Keyword == ForgeKeyword.Sly && !Sly) Unavailable();
                 CheckFilter(effect.Target?.Filter); CheckFilter(effect.Card?.Filter);
                 CheckNumber(effect.Amount); CheckNumber(effect.Repeat); CheckNumber(effect.Count); CheckNumber(effect.Hits); CheckNumber(effect.Target?.Count); CheckCondition(effect.Condition);
             }
             foreach (var rule in form.Listeners)
             {
-                if (rule.Trigger.Event == RuleEvent.Summoned && !Necrobinder || rule.Trigger.Event is RuleEvent.OrbChanneled or RuleEvent.OrbEvoked && !Defect) Unavailable();
-                if (rule.Trigger.Event is RuleEvent.Forged or RuleEvent.StarsGained or RuleEvent.StarsSpent && !Stars) Unavailable();
-                if (rule.Trigger.Event == RuleEvent.MelodyGained && !Fool || RuleEvents.IsArrowEvent(rule.Trigger.Event) && !Arrows) Unavailable();
+                if (!AllowsEvent(rule.Trigger.Event)) Unavailable();
                 if (rule.Trigger.Where is { } w && (w.Power is { } power && !AllowsPower(power)
-                    || w.Orb is not null && !Defect || (w.Actor is "osty" or "self_or_osty" || w.Target is "osty" or "self_or_osty" || w.Source is "osty" or "self_or_osty") && !Necrobinder)) Unavailable();
+                    || (w.Orb is not null || w.SourceKind == "orb") && !Orbs
+                    || (w.Actor is "osty" or "self_or_osty" || w.Target is "osty" or "self_or_osty" || w.Source is "osty" or "self_or_osty") && !Osty)) Unavailable();
                 CheckFilter(rule.Trigger.Filter); CheckCondition(rule.Condition);
             }
         }
@@ -98,13 +157,13 @@ public sealed record CharacterMechanics(bool Poison, bool Stars, bool Necrobinde
     }
     private void CheckFilter(CardFilter? filter)
     {
-        if (filter?.Id is { } id && !AllowsCard(id) || filter?.Keyword == ForgeKeyword.Sly && !Poison
+        if (filter?.Type == "status" && !Status || filter?.Id is { } id && !AllowsCard(id) || filter?.Keyword == ForgeKeyword.Sly && !Sly
             || filter?.Tag is { } tag && !AllowsTag(tag)) Unavailable();
     }
     private void CheckNumber(NumberExpression? number)
     {
         if (number is null) return;
-        if (number.Of == "osty" && !Necrobinder || number.Stat == "power" && !AllowsPower(number.Id!)
+        if (number.Of == "osty" && !Osty || number.Stat == "power" && !AllowsPower(number.Id!)
             || number.Stat is { } stat && !AllowsStat(stat)) Unavailable();
         foreach (var child in number.Add ?? number.Sub ?? number.Mul ?? number.Div ?? []) CheckNumber(child);
     }
@@ -115,5 +174,4 @@ public sealed record CharacterMechanics(bool Poison, bool Stars, bool Necrobinde
         foreach (var child in condition.All ?? condition.Any ?? (condition.Not is null ? [] : new[] { condition.Not })) CheckCondition(child);
     }
     private static void Unavailable() => throw new FormatException("Mechanic is unavailable in this run.");
-    private static bool HasId(JsonElement value, string property, string id) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(property, out var item) && item.ValueKind == JsonValueKind.String && item.GetString() == id;
 }

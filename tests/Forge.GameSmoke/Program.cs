@@ -56,6 +56,25 @@ catch (Exception ex)
 
 static class Smoke
 {
+    private static void CheckNativeCardMechanics()
+    {
+        var nativeCards = ModelDb.All.OfType<CardModel>().Where(c => c is not NeowGeneratedCard && !c.Id.Entry.StartsWith("MOCK_", StringComparison.Ordinal)).ToArray();
+        var nativeIds = nativeCards.Select(card => card.Id.Entry).ToHashSet();
+        foreach (string id in NativeCardMechanics.ById.Keys)
+            if (!nativeIds.Contains(id)) throw new InvalidOperationException($"Unknown mechanic card ID: {id}");
+        foreach (var card in nativeCards)
+        {
+            var metadata = System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                star_cost = card.CanonicalStarCost, star_x_cost = card.HasStarCostX,
+                tags = card.Tags.Select(NativeMechanics.TagId), keywords = card.Keywords.Select(k => k.ToString())
+            });
+            var inferred = NativeCardMechanics.For(metadata, null);
+            if (!NativeCardMechanics.ById.GetValueOrDefault(card.Id.Entry).HasFlag(inferred))
+                throw new InvalidOperationException($"Missing mechanic metadata for {card.Id.Entry}: {inferred}");
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Run()
     {
@@ -66,6 +85,7 @@ static class Smoke
         CheckGenerationSessionCleanup().GetAwaiter().GetResult();
         CheckNativeConversionContracts();
         Check(ModelDb.Relic<PrismaticGem>().Id.Entry == "PRISMATIC_GEM");
+        CheckNativeCardMechanics();
         foreach (string id in MechanicCatalog.Cards) Check(NativeMechanics.Card(id).IsCanonical);
         foreach (string id in MechanicCatalog.Powers) Check(NativeMechanics.Power(id).IsCanonical);
         foreach (var orb in new MegaCrit.Sts2.Core.Models.OrbModel[]

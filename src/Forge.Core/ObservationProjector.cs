@@ -144,7 +144,7 @@ public static class ObservationProjector
             foreach (string key in new[] { "energy", "max_energy", "stars", "orb_capacity", "melodies", "arrow_capacity", "arrows_available" })
                 if (mechanics.AllowsStat(key == "melodies" ? "melody_count" : key)
                     && pcs[key] is { } field) combat[key] = field.DeepClone();
-            if (mechanics.Defect && pcs["orbs"] is JsonArray orbs && orbs.Count > 0) combat["orbs"] = new JsonArray(orbs.OfType<JsonObject>().Select(o => (JsonNode)Pick(o, "id")).ToArray());
+            if (mechanics.Orbs && pcs["orbs"] is JsonArray orbs && orbs.Count > 0) combat["orbs"] = new JsonArray(orbs.OfType<JsonObject>().Select(o => (JsonNode)Pick(o, "id")).ToArray());
         }
         if (state["allies"] is JsonArray allies && allies.Count > 0) combat["allies"] = new JsonArray(allies.OfType<JsonObject>().Select(c => (JsonNode)Creature(c)).ToArray());
         if (state["enemies"] is JsonArray enemies)
@@ -152,15 +152,19 @@ public static class ObservationProjector
             {
                 var creature = Creature(e["creature"] as JsonObject ?? e);
                 if (e["intents"] is { } intents) creature["intents"] = intents.DeepClone();
-                if (mechanics.Arrows && e["impaled_arrows"] is { } arrows) creature["impaled_arrows"] = arrows.DeepClone();
+                if (mechanics.Archery && e["impaled_arrows"] is { } arrows) creature["impaled_arrows"] = arrows.DeepClone();
                 return (JsonNode)creature;
             }).ToArray());
         if (context.CombatSummary is { ValueKind: JsonValueKind.Object } summary)
         {
             var stats = JsonNode.Parse(summary.GetRawText())!.AsObject();
-            combat["summary"] = Pick(stats, "complete", "won", "cards_played", "damage_dealt", "damage_taken", "damage_blocked", "block_gained", "stars_gained", "stars_spent", "energy_spent", "event_counts");
+            var totals = Pick(stats, "complete", "won", "cards_played", "damage_dealt", "damage_taken", "damage_blocked", "block_gained", "energy_spent", "event_counts");
+            if (mechanics.Stars)
+                foreach (string key in new[] { "stars_gained", "stars_spent" })
+                    if (stats[key] is { } amount) totals[key] = amount.DeepClone();
+            combat["summary"] = totals;
             if (stats["cards_played"] is JsonArray plays)
-                combat["summary"]!["cards_played"] = new JsonArray(plays.OfType<JsonObject>().Select(play =>
+                totals["cards_played"] = new JsonArray(plays.OfType<JsonObject>().Select(play =>
                 {
                     var card = Card(play);
                     foreach (string key in new[] { "origin", "count" }) if (play[key] is { } field) card[key] = field.DeepClone();

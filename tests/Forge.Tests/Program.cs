@@ -546,7 +546,7 @@ await Test("symbolic damage and block use equal amounts while numeric previews r
 });
 await Test("Osty generation restricts ineffective powers and block without rejecting saved definitions", async () =>
 {
-    var mechanics = new CharacterMechanics(true, true, true, true);
+    var mechanics = new CharacterMechanics(Mechanic.All);
     CardDefinition With(CardEffect effect) => valid with { Type = ForgeCardType.Skill, Forms = valid.Forms.Select(f => f with { Effects = [effect] }).ToArray() };
     foreach (string power in MechanicCatalog.Powers.Where(power => power is not ("aim" or "stretch")))
     {
@@ -569,7 +569,7 @@ await Test("Osty generation restricts ineffective powers and block without rejec
     CardValidator.Validate(block);
     await Reject(() => mechanics.Validate(block));
     var poison = With(new() { Kind = EffectKind.ApplyPower, Target = "osty", Power = "poison", Amount = 1 });
-    await Reject(() => new CharacterMechanics(false, false, true).Validate(poison));
+    await Reject(() => new CharacterMechanics(Mechanic.Osty).Validate(poison));
     var necroContext = context with { Run = JsonSerializer.SerializeToElement(new { character = "NECROBINDER" }) };
     var failures = new List<string>(); bool published = false;
     using var session = new GenerationSession(context.CombatKey, config,
@@ -577,6 +577,118 @@ await Test("Osty generation restricts ineffective powers and block without rejec
         (kind, _) => failures.Add(kind), _ => published = true);
     Check(session.TryPrefetch(necroContext, DateTimeOffset.UtcNow)); await session.WaitForPendingAsync();
     Check(failures.Contains("generation_failed") && !failures.Contains("generation_ready") && !published);
+});
+await Test("native deck mechanics combine evidence per card, never by pool or generated history", () =>
+{
+    Mechanic From(object run) => CharacterMechanics.FromRun(JsonSerializer.SerializeToElement(run)).Enabled;
+    foreach (var (character, expected) in new[]
+    {
+        ("IRONCLAD", Mechanic.None), ("SILENT", Mechanic.Silent), ("REGENT", Mechanic.Regent),
+        ("NECROBINDER", Mechanic.Necrobinder), ("DEFECT", Mechanic.Defect), ("FOOL", Mechanic.Fool)
+    }) Check(From(new { character }) == expected);
+    Check(From(new { relics = new[] { new { id = "PRISMATIC_GEM" } } }) == Mechanic.All);
+    Check(From(new { relics = new[] { new { id = "KALEIDOSCOPE" } }, deck = new object[]
+    {
+        new { id = "ACROBATICS", pool = "SILENT_CARD_POOL" }, new { id = "DEFEND_FOOL", pool = "FOOL_CARD_POOL" },
+        new { id = "WOUND" }, new { pool = "DEFECT_CARD_POOL" }, new { id = "UNKNOWN", star_cost = -1 },
+        new { id = "THE_SMITH", origin = "generated", star_cost = 4, tags = new[] { "shoot" } },
+        new { id = "DIRGE", generated_definition = new { }, keywords = new[] { "Sly" } }
+    } }) == Mechanic.None);
+    Check(From(new { character = "SILENT", deck = new object[]
+    {
+        new { id = "DIRGE" }, new { id = "UNKNOWN", star_x_cost = true, tags = new[] { "Ki", "shoot" } }
+    } }) == (Mechanic.Silent | Mechanic.Osty | Mechanic.Soul | Mechanic.Stars | Mechanic.Melodies | Mechanic.Archery));
+    Check(From(new { deck = new[] { new { id = "BULWARK", star_cost = 0, keywords = new[] { "Sly" } } } })
+        == (Mechanic.Forge | Mechanic.Stars | Mechanic.Sly));
+    foreach (var (id, expected) in new[]
+    {
+        ("THE_SMITH", Mechanic.Stars | Mechanic.Forge), ("BIG_BANG", Mechanic.Stars | Mechanic.Forge),
+        ("QUASAR", Mechanic.Stars | Mechanic.Generation), ("DIRGE", Mechanic.Osty | Mechanic.Soul),
+        ("TRASH_TO_TREASURE", Mechanic.Orbs | Mechanic.Status), ("MELODIC_SHOT", Mechanic.Melodies | Mechanic.Archery),
+        ("BLOSSOM_SHOT", Mechanic.Archery | Mechanic.Stretch), ("CHO_KI", Mechanic.Melodies | Mechanic.Stretch),
+        ("STORM_OF_STEEL", Mechanic.Shiv | Mechanic.Sly), ("COLLISION_COURSE", Mechanic.Generation),
+        ("JEST", Mechanic.Emotions), ("COMPACT", Mechanic.Status)
+    }) Check(From(new { deck = new[] { new { id } } }) == expected);
+    return Task.CompletedTask;
+});
+await Test("each individual mechanic exposes only its own background and protocol features", () =>
+{
+    (string Id, Mechanic Group, string Background, string Feature)[] cases =
+    [
+        ("DEADLY_POISON", Mechanic.Poison, "中毒", ",poison"),
+        ("BLADE_DANCE", Mechanic.Shiv, "小刀", "|shiv"),
+        ("TACTICIAN", Mechanic.Sly, "奇巧", "card_discarded"),
+        ("VENERATE", Mechanic.Stars, "Stars (星)", "gain_stars"),
+        ("BULWARK", Mechanic.Forge, "君王之剑", "forged"),
+        ("ARSENAL", Mechanic.Generation, "仆从牌", "minion_strike"),
+        ("BODYGUARD", Mechanic.Osty, "奥斯提", "summoned"),
+        ("REAVE", Mechanic.Soul, "灵魂", "aliases: soul"),
+        ("COUNTDOWN", Mechanic.Doom, "灾厄", ",doom"),
+        ("ZAP", Mechanic.Orbs, "闪电", "orb_evoked"),
+        ("TURBO", Mechanic.Status, "燃料", "|status"),
+        ("CODA", Mechanic.Melodies, "哇", "melody_gained"),
+        ("JOY", Mechanic.Emotions, "喜悦", "joy,sadness"),
+        ("BOUNCE", Mechanic.Stretch, "拉伸", ",stretch"),
+        ("TWIN_SHOT", Mechanic.Archery, "射箭", "shoot_arrow")
+    ];
+    foreach (var (id, expected, _, _) in cases)
+    {
+        var run = JsonSerializer.SerializeToElement(new { deck = new[] { new { id } } });
+        Check(CharacterMechanics.FromRun(run).Enabled == expected);
+        string system = PromptBuilder.Build(config, context with { Run = run }).System;
+        foreach (var (_, group, background, feature) in cases)
+            if (system.Contains(background) != (group == expected) || system.Contains(feature) != (group == expected))
+                throw new Exception($"Unexpected {group} instructions for {id}.");
+        foreach (string shared in new[] { "discard(target)", "copy(target", "transform(target", "card_generated", "character|colorless" })
+            Check(system.Contains(shared));
+    }
+    return Task.CompletedTask;
+});
+await Test("generation enforces separate alias, trigger and filter gates while saved cards still load", async () =>
+{
+    var neutral = new CharacterMechanics();
+    var sly = new CharacterMechanics(Mechanic.Sly);
+    CardValidator.Validate(Wire.Decode<CardDefinition>(Wire.Encode(complex)));
+    sly.ValidateGenerated(complex);
+    await Reject(() => neutral.ValidateGenerated(complex));
+    foreach (var (alias, group) in new[]
+    {
+        ("shiv", Mechanic.Shiv), ("soul", Mechanic.Soul), ("fuel", Mechanic.Status), ("wound", Mechanic.Status),
+        ("debris", Mechanic.Generation), ("sadness", Mechanic.Emotions), ("sovereign_blade", Mechanic.Forge)
+    })
+    {
+        var form = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.CreateCard, To = CardPileName.Hand, Card = new() { Id = alias } }] };
+        var card = valid with { Type = ForgeCardType.Skill, Forms = [form, form] };
+        new CharacterMechanics(group).ValidateGenerated(card);
+        await Reject(() => new CharacterMechanics(Mechanic.All & ~group).ValidateGenerated(card));
+    }
+    var filtered = complex with { Forms = complex.Forms.Select(f => f with
+    {
+        Rules = [f.Listeners[0] with { Trigger = new() { Event = RuleEvent.CardGenerated, Filter = new() { Type = "status" } } }]
+    }).ToArray() };
+    new CharacterMechanics(Mechanic.Status).ValidateGenerated(filtered);
+    await Reject(() => new CharacterMechanics(Mechanic.Generation).ValidateGenerated(filtered));
+});
+await Test("combat resources follow individual native mechanics including summaries", () =>
+{
+    var state = Wire.Decode<JsonElement>("""{"player_combat":{"stars":0,"orb_capacity":2,"orbs":[{"id":"FROST"}],"melodies":["cho"],"arrow_capacity":1,"arrows_available":0}}""");
+    var summary = Wire.Decode<JsonElement>("""{"stars_gained":2,"stars_spent":2,"energy_spent":3}""");
+    JsonElement Combat(params string[] ids) => ObservationProjector.Project(context with
+    {
+        Run = JsonSerializer.SerializeToElement(new { deck = ids.Select(id => new { id }) }),
+        State = state, CombatSummary = summary
+    }).GetProperty("combat");
+    var limited = Combat("BULWARK", "COMPACT", "JOY", "BOUNCE");
+    foreach (string key in new[] { "stars", "orb_capacity", "orbs", "melodies", "arrow_capacity", "arrows_available" })
+        Check(!limited.TryGetProperty(key, out _));
+    var totals = limited.GetProperty("summary");
+    Check(!totals.TryGetProperty("stars_gained", out _) && !totals.TryGetProperty("stars_spent", out _));
+    Check(totals.GetProperty("energy_spent").GetInt32() == 3);
+    var enabled = Combat("THE_SMITH", "ZAP", "CODA");
+    Check(enabled.GetProperty("stars").GetInt32() == 0 && enabled.GetProperty("summary").GetProperty("stars_spent").GetInt32() == 2);
+    Check(enabled.GetProperty("orbs")[0].GetProperty("id").GetString() == "FROST");
+    Check(enabled.GetProperty("melodies")[0].GetString() == "cho" && !enabled.TryGetProperty("arrow_capacity", out _));
+    return Task.CompletedTask;
 });
 await Test("all four role extensions gate both forms, filters, rules and nested expressions", async () =>
 {
@@ -593,8 +705,8 @@ await Test("all four role extensions gate both forms, filters, rules and nested 
         CharacterMechanics.FromRun(JsonSerializer.SerializeToElement(new { character = role })).Validate(card);
         CharacterMechanics.FromRun(JsonSerializer.SerializeToElement(new { character = "IRONCLAD", relics = new[] { new { id = "PRISMATIC_GEM" } } })).Validate(card);
     }
-    Check(!CharacterMechanics.FromRun(JsonSerializer.SerializeToElement(new { character = "IRONCLAD", deck = new[] { new { pool = "DEFECT_CARD_POOL", origin = "generated" } } })).Defect);
-    Check(CharacterMechanics.FromRun(JsonSerializer.SerializeToElement(new { character = "IRONCLAD", deck = new[] { new { pool = "NECROBINDER_CARD_POOL" } } })).Necrobinder);
+    Check(!CharacterMechanics.FromRun(JsonSerializer.SerializeToElement(new { character = "IRONCLAD", deck = new[] { new { id = "ZAP", pool = "DEFECT_CARD_POOL", origin = "generated" } } })).Orbs);
+    Check(CharacterMechanics.FromRun(JsonSerializer.SerializeToElement(new { character = "IRONCLAD", deck = new[] { new { id = "BODYGUARD" } } })).Osty);
 });
 await Test("all five native orb kinds and random validate and preserve aliases", async () =>
 {
@@ -680,8 +792,8 @@ await Test("prompt exposes character mechanics only when enabled by character, r
     foreach (string character in new[] { "IRONCLAD", "SILENT", "REGENT", "NECROBINDER", "DEFECT" })
         CheckMechanics(new { character }, character == "REGENT", character == "NECROBINDER", character == "DEFECT");
     CheckMechanics(new { character = "DEFECT", relics = new[] { new { id = "PRISMATIC_GEM" } } }, true, true, true);
-    CheckMechanics(new { character = "DEFECT", deck = new[] { new { pool = "REGENT_CARD_POOL" }, new { pool = "NECROBINDER_CARD_POOL" } } }, true, true, true);
-    CheckMechanics(new { character = "DEFECT", deck = new[] { new { origin = "generated", pool = "REGENT_CARD_POOL" }, new { origin = "generated", pool = "NECROBINDER_CARD_POOL" } } }, false, false, true);
+    CheckMechanics(new { character = "DEFECT", deck = new[] { new { id = "VENERATE" }, new { id = "BODYGUARD" } } }, true, true, true);
+    CheckMechanics(new { character = "DEFECT", deck = new[] { new { origin = "generated", id = "VENERATE" }, new { origin = "generated", id = "BODYGUARD" } } }, false, false, true);
     return Task.CompletedTask;
 });
 await Test("prompt trims only optional history and rejects an insufficient budget", async () =>
@@ -1783,11 +1895,11 @@ await Test("event filters reject unavailable fields and unsupported historical c
 await Test("new event mechanics obey character gates and appear in provider instructions", async () =>
 {
     CardDefinition Card(RuleEvent e, EventFilter? where = null) => engine with { Forms = engine.Forms.Select(f => f with { Rules = [f.Listeners[0] with { Trigger = new() { Event = e, Where = where } }] }).ToArray() };
-    var neutral = new CharacterMechanics(false, false);
+    var neutral = new CharacterMechanics();
     foreach (var e in new[] { RuleEvent.Forged, RuleEvent.StarsGained, RuleEvent.StarsSpent })
     {
         await Reject(() => neutral.Validate(Card(e)));
-        new CharacterMechanics(false, true).Validate(Card(e));
+        new CharacterMechanics(Mechanic.Regent).Validate(Card(e));
     }
     await Reject(() => neutral.Validate(Card(RuleEvent.PowerAmountChanged, new() { Power = "poison" })));
     await Reject(() => neutral.Validate(Card(RuleEvent.DamageGiven, new() { Actor = "osty" })));
@@ -1797,7 +1909,7 @@ await Test("new event mechanics obey character gates and appear in provider inst
         var tagged = Card(RuleEvent.CardPlayed);
         tagged = tagged with { Forms = tagged.Forms.Select(f => f with { Rules = [f.Listeners[0] with { Trigger = f.Listeners[0].Trigger with { Filter = new() { Tag = tag } } }] }).ToArray() };
         await Reject(() => neutral.Validate(tagged));
-        new CharacterMechanics(true, true, true, true).Validate(tagged);
+        new CharacterMechanics(Mechanic.All).Validate(tagged);
     }
     string system = PromptBuilder.Build(config, context).System;
     foreach (string field in new[] { "block_gained", "damage_given", "power_amount_changed", "source_kind", "event.targets", "event_paid_energy", "min_cost" }) Check(system.Contains(field));
@@ -1930,7 +2042,7 @@ await Test("Fool cards round trip with shared tags and both ordered shot payoff 
     };
     var form = new CardForm { Cost = new() { Energy = 1 }, Effects = [shot] };
     var card = valid with { Tags = ["wah", "cho"], Forms = [form, form with { Effects = [shot with { Hits = 3 }] }] };
-    var fool = new CharacterMechanics(false, false, Fool: true, Arrows: true);
+    var fool = new CharacterMechanics(Mechanic.Fool);
     var restored = fool.Validate(Wire.Decode<CardDefinition>(Wire.Encode(card)));
     Check(restored.EffectiveTags.SequenceEqual(["wah", "cho", "shoot"]));
     Check(restored.Forms[0].AllEffects.Select(e => e.Kind).SequenceEqual([EffectKind.ShootArrow, EffectKind.GainGold, EffectKind.Draw]));
@@ -1981,24 +2093,25 @@ await Test("Fool capabilities gate arrows independently and expose native tags a
     var prismatic = Wire.Decode<JsonElement>("""{"character":"IRONCLAD","relics":[{"id":"PRISMATIC_GEM"}]}""");
     var shooter = Wire.Decode<JsonElement>("""{"character":"DEFECT","deck":[{"id":"TWIN_SHOT","pool":"FOOL_CARD_POOL","tags":["shoot"]}]}""");
     var fake = Wire.Decode<JsonElement>("""{"character":"IRONCLAD","deck":[{"origin":"generated","pool":"FOOL_CARD_POOL","tags":["shoot"]}]}""");
-    Check(CharacterMechanics.FromRun(prismatic) is { Fool: true, Arrows: false });
-    Check(CharacterMechanics.FromRun(shooter) is { Fool: true, Arrows: true, Defect: true });
-    Check(CharacterMechanics.FromRun(fake) is { Fool: false, Arrows: false });
+    Check(CharacterMechanics.FromRun(prismatic).Enabled == Mechanic.All);
+    Check(CharacterMechanics.FromRun(shooter) is { Melodies: false, Archery: true, Orbs: true });
+    Check(CharacterMechanics.FromRun(fake) is { Melodies: false, Archery: false });
     var state = Wire.Decode<JsonElement>("""{"player_combat":{"melodies":["wah"],"arrow_capacity":1,"arrows_available":0},"enemies":[{"creature":{"id":"E"},"impaled_arrows":1}]}""");
     var observed = ObservationProjector.Project(context with { Run = shooter, State = state });
     Check(observed.GetProperty("deck")[0].GetProperty("tags")[0].GetString() == "shoot");
     var combat = observed.GetProperty("combat");
-    Check(combat.GetProperty("melodies")[0].GetString() == "wah" && combat.GetProperty("arrows_available").GetInt32() == 0
+    Check(!combat.TryGetProperty("melodies", out _) && combat.GetProperty("arrows_available").GetInt32() == 0
         && combat.GetProperty("enemies")[0].GetProperty("impaled_arrows").GetInt32() == 1);
     string enabled = PromptBuilder.Build(config, context with { Run = shooter, State = state }).System;
-    string noArrow = PromptBuilder.Build(config, context with { Run = prismatic, State = state }).System;
+    string all = PromptBuilder.Build(config, context with { Run = prismatic, State = state }).System;
     Check(enabled.Contains("Never put shoot in Card.tags") && enabled.Contains("For the Fool, archery"));
-    Check(enabled.Contains("shoot_arrow") && enabled.Contains("melody_gained") && enabled.Contains("on_shoot"));
-    Check(!noArrow.Contains("shoot_arrow") && noArrow.Contains("melody_gained") && noArrow.Contains("joy,sadness"));
+    Check(enabled.Contains("shoot_arrow") && !enabled.Contains("melody_gained") && enabled.Contains("on_shoot"));
+    Check(all.Contains("shoot_arrow") && all.Contains("melody_gained") && all.Contains("joy,sadness"));
     var form = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.DislodgeArrow, Target = "enemy" }] };
     var card = valid with { Type = ForgeCardType.Skill, Forms = [form, form] };
     CharacterMechanics.FromRun(shooter).Validate(card);
-    await Reject(() => CharacterMechanics.FromRun(prismatic).Validate(card));
+    CharacterMechanics.FromRun(prismatic).Validate(card);
+    await Reject(() => CharacterMechanics.FromRun(fake).Validate(card));
     CardValidator.ValidateFilter(new() { Tag = "ki" });
     RuleEvents.Validate(new() { Event = RuleEvent.MelodyGained, Where = new() { Melody = "cho" }, Filter = new() { Tag = "wah" } });
     Check(RuleEvents.Matches(new() { Melody = "cho" }, new() { Melody = "cho" })
@@ -2016,7 +2129,7 @@ await Test("exhaust result bindings are lexical and sadness can be created but c
         var form = new CardForm { Cost = new(), Effects = effects };
         return valid with { Type = ForgeCardType.Skill, Forms = [form, form] };
     }
-    var fool = new CharacterMechanics(false, false, Fool: true);
+    var fool = new CharacterMechanics(Mechanic.Emotions);
     var card = fool.Validate(Wire.Decode<CardDefinition>(Wire.Encode(Card(create, exhaust, draw))));
     Check(CardText.Render(card, true).Contains("本次消耗的牌数"));
     await Reject(() => CardValidator.Validate(Card(draw, exhaust)));

@@ -213,7 +213,7 @@ damage_received 为保存兼容继续将 event.target 设为攻击者、event_am
 
 状态别名：strength/dexterity/weak/vulnerable/frail/poison/doom/focus/vigor/thorns/plating/intangible/artifact/buffer。状态本身使用原生持续与叠加规则。until:turn 的力量/集中增减交给原生临时能力，在目标方回合结束时恢复。
 
-奥斯提、灵魂、灾厄仅在亡灵范围开放；充能球、集中、燃料在机器人范围开放；星、铸造与储君衍生牌在储君范围开放；毒、小刀、奇巧在静默范围开放。棱彩宝石或牌组中已存在对应原生卡池可开放扩展，生成牌不作为解锁证据。扩展是可选能力，没有频率或必选主题。
+角色扩展按[15 组机制](MECHANIC_COVERAGE.md#角色机制解锁)分别开放。角色自带本角色的全部组，棱彩宝石开放全部 15 组，跨角色原生牌只开放自身涉及的组。生成牌不作为解锁证据。开放的机制均为可选能力，没有频率或必选主题。
 
 具体覆盖和限制见 [MECHANIC_COVERAGE.md](MECHANIC_COVERAGE.md)，可验证示例见 examples/mechanic-cards.json。
 
