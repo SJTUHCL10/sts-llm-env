@@ -7,8 +7,8 @@ public sealed class GenerationSession : IDisposable
 {
     private readonly object _gate = new();
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly ForgeConfig _config;
-    private readonly IContentGenerator<CardBatch> _generator;
+    private ForgeConfig _config;
+    private IContentGenerator<CardBatch> _generator;
     private readonly Action<string, object> _audit;
     private readonly Action<CardDefinition[]>? _publish;
     private Task? _pending;
@@ -27,6 +27,15 @@ public sealed class GenerationSession : IDisposable
         _publish = publish;
     }
 
+    public void UpdateProvider(ProviderConfig provider, IContentGenerator<CardBatch> generator)
+    {
+        lock (_gate)
+        {
+            _config = _config with { Provider = provider };
+            _generator = generator;
+        }
+    }
+
     public bool TryPrefetch(GenerationContext context, DateTimeOffset now, bool firstEnemyTurnEnded = false, bool combatEnded = false,
         bool firstCombatStarted = false)
     {
@@ -42,29 +51,31 @@ public sealed class GenerationSession : IDisposable
             _lastStart = now;
             int revision = ++_requests;
             // Capture the observation on the main thread, move serialization/network off it.
-            _pending = Task.Run(() => Generate(context, revision));
+            var config = _config;
+            var generator = _generator;
+            _pending = Task.Run(() => Generate(context, revision, config, generator));
             return true;
         }
     }
 
-    private async Task Generate(GenerationContext context, int revision)
+    private async Task Generate(GenerationContext context, int revision, ForgeConfig config, IContentGenerator<CardBatch> generator)
     {
         var timer = Stopwatch.StartNew();
         string stage = "prompt";
         try
         {
-            var prompt = PromptBuilder.Build(_config, context) with { Revision = revision };
-            _audit("generation_request", new { card_protocol = MechanicCatalog.ProtocolVersion, revision, context.TotalEvents, model = _config.Provider.Model,
-                max_tokens = _config.Provider.MaxTokens, reasoning_effort = _config.Provider.ReasoningEffort,
+            var prompt = PromptBuilder.Build(config, context) with { Revision = revision };
+            _audit("generation_request", new { card_protocol = MechanicCatalog.ProtocolVersion, revision, context.TotalEvents, model = config.Provider.Model,
+                max_tokens = config.Provider.MaxTokens, reasoning_effort = config.Provider.ReasoningEffort,
                 prompt_characters = prompt.System.Length + prompt.User.Length,
-                prompt = _config.RecordGenerationPrompts ? prompt : null });
+                prompt = config.RecordGenerationPrompts ? prompt : null });
             stage = "provider";
-            var batch = await _generator.GenerateAsync(prompt, _lifetime.Token).ConfigureAwait(false);
+            var batch = await generator.GenerateAsync(prompt, _lifetime.Token).ConfigureAwait(false);
             stage = "validation";
-            if (batch.Cards is null || batch.Cards.Length != _config.GeneratedCardsPerReward)
+            if (batch.Cards is null || batch.Cards.Length != config.GeneratedCardsPerReward)
                 throw new GenerationFailureException("wrong_card_count");
             CardDefinition[] cards;
-            var mechanics = CharacterMechanics.FromRun(context.Run);
+            var mechanics = CharacterMechanics.Resolve(context.Run, config.Mechanics);
             try { cards = batch.Cards.Select(mechanics.ValidateGenerated).ToArray(); }
             // CardValidator messages are local constants/validated enums, with no provider text.
             catch (FormatException ex) { throw new GenerationFailureException(ex.Message); }

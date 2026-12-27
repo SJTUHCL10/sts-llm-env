@@ -3,6 +3,7 @@ namespace Forge.Core;
 public sealed record GeneratedCandidate(string Id, string CombatKey, CardDefinition Card, string Status);
 public sealed record CandidatePoolSnapshot
 {
+    public RunSettings? Settings { get; init; }
     public int SchemaVersion { get; init; } = 2;
     public int CardProtocol { get; init; } = MechanicCatalog.ProtocolVersion;
     public required string RunKey { get; init; }
@@ -18,14 +19,16 @@ public sealed class CandidatePool
     private readonly object _gate = new();
     private readonly string _path;
     private readonly int _capacity;
-    private readonly int _historyCapacity;
+    private int _historyCapacity;
     private CandidatePoolSnapshot _snapshot;
     private bool _closed;
     public string RunKey => _snapshot.RunKey;
 
-    public CandidatePool(string path, string runKey, int capacity, int historyLimit = 100)
+    public RunSettings? Settings => _snapshot.Settings;
+
+    public CandidatePool(string path, string runKey, int capacity, int historyLimit = 100, RunSettings? defaults = null)
     {
-        _path = path; _capacity = capacity;
+        _path = path;
         _historyCapacity = Math.Max(100, historyLimit);
         _snapshot = File.Exists(path) ? Wire.Decode<CandidatePoolSnapshot>(File.ReadAllText(path))
             : new() { RunKey = runKey };
@@ -38,6 +41,15 @@ public sealed class CandidatePool
             if (reward is null || reward.Length > 3) throw new FormatException("Invalid pool reward.");
             foreach (var card in reward) CardValidator.Validate(card);
         }
+        var settings = _snapshot.Settings ?? defaults;
+        settings?.Apply(new ForgeConfig());
+        _capacity = settings?.CandidatePoolCapacity ?? capacity;
+        if (_snapshot.Settings is null && settings is not null) Save(_snapshot with { Settings = settings });
+    }
+
+    public void SetHistoryLimit(int limit)
+    {
+        lock (_gate) _historyCapacity = Math.Max(100, limit);
     }
 
     public static string Fingerprint(CardDefinition card) => AtomicStore.Key(Wire.Encode(card with

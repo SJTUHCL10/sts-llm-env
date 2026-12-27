@@ -26,6 +26,7 @@ public sealed record StyleConfig
 
 public sealed record ForgeConfig
 {
+    public MechanicsConfig Mechanics { get; init; } = new();
     public bool Enabled { get; init; } = true;
     public int GeneratedCardsPerReward { get; init; } = 1;
     public GenerationTiming GenerationTiming { get; init; } = GenerationTiming.Prefetch;
@@ -53,6 +54,8 @@ public sealed record ForgeConfig
 
     public void Validate()
     {
+        if (Mechanics is null) throw new FormatException("Missing mechanics settings.");
+        Mechanics.Validate();
         if (GeneratedCardsPerReward is < 0 or > 3) throw new FormatException("generated_cards_per_reward must be 0..3.");
         if (!Enum.IsDefined(GenerationTiming)) throw new FormatException("Unknown generation timing.");
         if (MaxRequestsPerCombat is < 1 or > 10 || PrefetchMinimumIntervalSeconds is < 1 or > 300

@@ -578,6 +578,89 @@ await Test("Osty generation restricts ineffective powers and block without rejec
     Check(session.TryPrefetch(necroContext, DateTimeOffset.UtcNow)); await session.WaitForPendingAsync();
     Check(failures.Contains("generation_failed") && !failures.Contains("generation_ready") && !published);
 });
+await Test("mechanic modes replace character defaults and control deck and gem expansion", async () =>
+{
+    var legacy = Wire.Decode<ForgeConfig>("{}");
+    legacy.Validate();
+    var selected = new MechanicsConfig { Mode = MechanicsMode.CustomExpand, Enabled = [Mechanic.Shiv] };
+    var run = Wire.Decode<JsonElement>("""{"character":"DEFECT","deck":[{"id":"THE_SMITH"},{"id":"ZAP","origin":"generated"}]}""");
+    Check(CharacterMechanics.Resolve(run, legacy.Mechanics).Enabled == (Mechanic.Defect | Mechanic.Forge | Mechanic.Stars));
+    Check(CharacterMechanics.Resolve(run, selected with { Mode = MechanicsMode.Auto }).Enabled == CharacterMechanics.FromRun(run).Enabled);
+    Check(CharacterMechanics.Resolve(run, selected).Enabled == (Mechanic.Shiv | Mechanic.Forge | Mechanic.Stars));
+    var gem = Wire.Decode<JsonElement>("""{"character":"FOOL","relics":[{"id":"PRISMATIC_GEM"}],"deck":[{"id":"THE_SMITH"}]}""");
+    Check(CharacterMechanics.Resolve(gem, selected).Enabled == Mechanic.All);
+    var strict = selected with { Mode = MechanicsMode.CustomOnly };
+    Check(CharacterMechanics.Resolve(gem, strict).Enabled == Mechanic.Shiv);
+    Check(CharacterMechanics.Resolve(gem, strict with { Enabled = [] }).Enabled == Mechanic.None);
+    var custom = Wire.Decode<ForgeConfig>(Wire.Encode(config with { Mechanics = strict }));
+    custom.Validate();
+    var prompt = PromptBuilder.Build(custom, context with { Run = gem,
+        State = Wire.Decode<JsonElement>("""{"player_combat":{"stars":3,"arrow_capacity":1}}""") });
+    Check(prompt.System.Contains("|shiv") && !prompt.System.Contains("gain_stars") && !prompt.System.Contains("shoot_arrow"));
+    Check(!prompt.User.Contains("arrow_capacity") && !prompt.User.Contains("\"stars\""));
+    foreach (var bad in new[] { selected with { Enabled = [Mechanic.All] }, selected with { Enabled = [Mechanic.Shiv, Mechanic.Shiv] },
+        selected with { Enabled = null! }, selected with { Mode = (MechanicsMode)99 }, selected with { Enabled = [Mechanic.None] } })
+        await Reject(() => (config with { Mechanics = bad }).Validate());
+});
+await Test("run rules persist from the first load including legacy pools without saving provider details", () =>
+{
+    string directory = TestDirectory();
+    var first = config with { CandidatePoolCapacity = 6, ActiveStyle = "experimental", Enabled = false,
+        Mechanics = new() { Mode = MechanicsMode.CustomExpand, Enabled = [Mechanic.Forge] },
+        Provider = new() { ApiKey = "dummy-test-secret", Model = "private-test-model" } };
+    var next = config with { GeneratedCardsPerReward = 3, GenerationTiming = GenerationTiming.Prefetch,
+        Styles = new() { ["balanced"] = new() }, Provider = new() { Model = "new-model" } };
+    foreach (bool legacy in new[] { false, true })
+    {
+        string path = Path.Combine(directory, legacy ? "legacy.json" : "new.json");
+        if (legacy)
+        {
+            var old = new CandidatePool(path, "run", 10);
+            old.Add("first", [valid]);
+            old.FreezeReward("first", 1);
+        }
+        var pool = new CandidatePool(path, "run", 6, defaults: RunSettings.Capture(first));
+        pool.Close();
+        string json = File.ReadAllText(path);
+        Check(!json.Contains("dummy-test-secret") && !json.Contains("private-test-model") && !json.Contains("provider"));
+        var restored = new CandidatePool(path, "run", 24, defaults: RunSettings.Capture(next));
+        var effective = restored.Settings!.Apply(next);
+        Check(effective.Enabled && effective.Provider.Model == "new-model" && effective.ActiveStyle == "experimental");
+        Check(effective.Styles["experimental"] == first.Styles["experimental"] && effective.CandidatePoolCapacity == 6);
+        Check(effective.GeneratedCardsPerReward == 1 && effective.GenerationTiming == GenerationTiming.WaitOnReward);
+        Check(effective.Mechanics.Selected() == Mechanic.Forge && effective.Mechanics.Mode == MechanicsMode.CustomExpand);
+        if (legacy) Check(restored.FreezeReward("first", 3).Single().Name == valid.Name);
+    }
+    Directory.Delete(directory, true);
+    return Task.CompletedTask;
+});
+await Test("a provider switch preserves the pending request, manual validation and combat budget", async () =>
+{
+    var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var local = config with { Mechanics = new() { Mode = MechanicsMode.CustomOnly, Enabled = [Mechanic.Sly] } };
+    var models = new List<string>();
+    var first = new FakeGenerator(async (prompt, token) =>
+    {
+        start.SetResult();
+        await finish.Task.WaitAsync(token);
+        return new CardBatch { Cards = [complex] };
+    });
+    using var session = new GenerationSession(context.CombatKey, local, first, (kind, value) =>
+    {
+        if (kind == "generation_request") models.Add(JsonSerializer.SerializeToElement(value).GetProperty("model").GetString()!);
+    });
+    var now = DateTimeOffset.UtcNow;
+    Check(session.TryPrefetch(context, now));
+    await start.Task.WaitAsync(TimeSpan.FromSeconds(3));
+    session.UpdateProvider(new() { Model = "changed" }, new FakeGenerator((_, _) => Task.FromResult(new CardBatch { Cards = [valid] })));
+    finish.SetResult();
+    await session.WaitForPendingAsync();
+    Check(session.TryPrefetch(context, now.AddMinutes(1)));
+    await session.WaitForPendingAsync();
+    Check(!session.TryPrefetch(context, now.AddMinutes(2)));
+    Check(session.Freeze().Length == 2 && models.SequenceEqual([local.Provider.Model, "changed"]));
+});
 await Test("native deck mechanics combine evidence per card, never by pool or generated history", () =>
 {
     Mechanic From(object run) => CharacterMechanics.FromRun(JsonSerializer.SerializeToElement(run)).Enabled;

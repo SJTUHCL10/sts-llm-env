@@ -1,4 +1,8 @@
 {
+  "mechanics": {
+    "mode": "auto",
+    "enabled": []
+  },
   "enabled": true,
   "generated_cards_per_reward": 1,
   "generation_timing": "prefetch",

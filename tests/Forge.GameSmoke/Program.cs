@@ -56,6 +56,52 @@ catch (Exception ex)
 
 static class Smoke
 {
+    private static void CheckSettings()
+    {
+        var hooks = new Harmony("neowscompany.smoke.settings");
+        try
+        {
+            SettingsMenus.Install(hooks);
+            foreach (var type in new[] { typeof(MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu),
+                typeof(MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu.NPauseMenu) })
+            {
+                var ready = AccessTools.DeclaredMethod(type, "_Ready");
+                Check(typeof(Godot.Control).IsAssignableFrom(type)
+                    && Harmony.GetPatchInfo(ready)?.Postfixes.Any(p => p.owner == hooks.Id) == true);
+            }
+        }
+        finally { hooks.UnpatchAll(hooks.Id); }
+        var directory = Path.Combine(Path.GetTempPath(), "neow-settings-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var original = new ForgeConfig { Enabled = false, GeneratedCardsPerReward = 2 };
+        var runtime = new ForgeRuntime(directory, original);
+        try
+        {
+            AtomicStore.Write(path, original);
+            runtime.ResumeRun("old");
+            var next = original with { Enabled = true, GeneratedCardsPerReward = 3, Provider = new() { Model = "live" } };
+            runtime.SaveConfig(next);
+            Check(runtime.Config.Enabled && runtime.Config.GeneratedCardsPerReward == 2 && runtime.Config.Provider.Model == "live");
+            runtime.StopRun();
+            runtime.ResumeRun("old");
+            Check(runtime.Config.GeneratedCardsPerReward == 2);
+            runtime.ResumeRun("next");
+            Check(runtime.Config.GeneratedCardsPerReward == 3);
+            AtomicStore.Write(path, original);
+            bool conflict = false;
+            try { runtime.SaveConfig(next); } catch (InvalidOperationException) { conflict = true; }
+            Check(conflict && runtime.Config.Enabled);
+            runtime.ReloadConfig();
+            Check(!runtime.Config.Enabled && runtime.Config.GeneratedCardsPerReward == 3);
+            File.WriteAllText(path, "{");
+            bool invalid = false;
+            try { runtime.ReloadConfig(); } catch (System.Text.Json.JsonException) { invalid = true; }
+            Check(invalid && !runtime.Config.Enabled && File.ReadAllText(path) == "{");
+        }
+        finally { runtime.StopRun(); if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        Console.WriteLine("PASS native menu hooks and run settings across save, reload, external edits and invalid configuration");
+    }
+
     private static void CheckNativeCardMechanics()
     {
         var nativeCards = ModelDb.All.OfType<CardModel>().Where(c => c is not NeowGeneratedCard && !c.Id.Entry.StartsWith("MOCK_", StringComparison.Ordinal)).ToArray();
@@ -85,6 +131,7 @@ static class Smoke
         CheckGenerationSessionCleanup().GetAwaiter().GetResult();
         CheckNativeConversionContracts();
         Check(ModelDb.Relic<PrismaticGem>().Id.Entry == "PRISMATIC_GEM");
+        CheckSettings();
         CheckNativeCardMechanics();
         foreach (string id in MechanicCatalog.Cards) Check(NativeMechanics.Card(id).IsCanonical);
         foreach (string id in MechanicCatalog.Powers) Check(NativeMechanics.Power(id).IsCanonical);
@@ -1964,6 +2011,17 @@ static class Smoke
         {
             runtime.ResumeRun("run-a");
             var pool = Pool();
+            var retired = await Attach(3, won: true);
+            runtime.Reset();
+            var paused = await Attach(5);
+            AtomicStore.Write(Path.Combine(directory, "config.json"), config);
+            runtime.SaveConfig(config with { Enabled = false });
+            Check(paused.Generator.Token.IsCancellationRequested && retired.Generator.Token.IsCancellationRequested);
+            await Finish(paused);
+            await Finish(retired);
+            Check(!pool.HasCandidates);
+            runtime.SaveConfig(config);
+            runtime.Reset();
             var history = await Attach(3, won: true);
             runtime.Reset(); // Native room teardown has already detached the successful combat.
             var current = await Attach(5);

@@ -4,10 +4,11 @@ public static class PromptBuilder
 {
     public static Prompt Build(ForgeConfig config, GenerationContext context)
     {
-        string system = BuildSystem(config, CharacterMechanics.FromRun(context.Run));
+        var mechanics = CharacterMechanics.Resolve(context.Run, config.Mechanics);
+        string system = BuildSystem(config, mechanics);
         for (int history = Math.Min(config.PromptHistoryLimit, context.GenerationHistory.Length); history >= 0; history--)
         {
-            string user = $"REQUESTED_COUNT={config.GeneratedCardsPerReward}\nOBSERVATION_JSON:\n{Wire.Encode(ObservationProjector.Project(context, history))}";
+            string user = $"REQUESTED_COUNT={config.GeneratedCardsPerReward}\nOBSERVATION_JSON:\n{Wire.Encode(ObservationProjector.Project(context, history, mechanics))}";
             if (system.Length + user.Length <= config.MaxPromptCharacters) return new(system, user);
         }
         throw new FormatException("Deck/state/style exceed max_prompt_characters.");

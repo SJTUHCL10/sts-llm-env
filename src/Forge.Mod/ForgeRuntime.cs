@@ -14,7 +14,7 @@ using MegaCrit.Sts2.Core.Rewards;
 
 namespace Forge.Mod;
 
-internal sealed class ForgeRuntime(string root, ForgeConfig config)
+internal sealed class ForgeRuntime(string root, ForgeConfig initialConfig)
 {
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     private GenerationSession? _session;
@@ -29,6 +29,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     private readonly List<(int Floor, GenerationSession Session)> _retired = new();
     private CombatSummary _summary = new();
     private JsonElement? _firstRoundSummary;
+    private bool _recordReasoning;
     private bool _won;
     private CombatSide? _activeTurnSide;
     private bool _firstEnemyTurnEnded;
@@ -36,10 +37,61 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     private bool _frozen;
     private readonly Dictionary<CardReward, (string CombatKey, string Key)> _rewardKeys = new();
     private GenerationContext? _lastContext;
-    internal ForgeConfig Config => config;
+    private string ConfigPath => Path.Combine(root, "config.json");
+    internal ForgeConfig Defaults { get; private set; } = initialConfig;
+    internal ForgeConfig Config { get; private set; } = initialConfig;
+    internal RunSettings? CurrentRun => _pool?.Settings;
+    internal CharacterMechanics? CurrentMechanics()
+    {
+        if (CurrentRun is null || HarmonyLib.AccessTools.Property(typeof(RunManager), "State").GetValue(RunManager.Instance) is not RunState run
+            || LocalContext.GetMe(run) is not { } player) return null;
+        var runData = _capture.Detach(new { character = player.Character.Id.Entry,
+            relics = player.Relics.Select(r => new { id = r.Id.Entry }),
+            deck = player.Deck.Cards.Where(c => c is not NeowGeneratedCard).Select(c => new
+            {
+                id = c.Id.Entry, star_cost = c.CanonicalStarCost, star_x_cost = c.HasStarCostX,
+                tags = c.Tags.Select(NativeMechanics.TagId), keywords = c.Keywords.Select(k => k.ToString())
+            }) });
+        return CharacterMechanics.Resolve(runData, Config.Mechanics);
+    }
+
+    private ForgeConfig ReadConfig()
+    {
+        var next = Wire.Decode<ForgeConfig>(File.ReadAllText(ConfigPath));
+        next.Validate();
+        return next;
+    }
+
+    internal void ReloadConfig() => ApplyConfig(ReadConfig());
+
+    internal void SaveConfig(ForgeConfig next)
+    {
+        next.Validate();
+        // Don't overwrite external edits (particularly credentials) or a malformed startup file.
+        if (Wire.Encode(ReadConfig()) != Wire.Encode(Defaults)) throw new InvalidOperationException("Reload config first.");
+        AtomicStore.Write(ConfigPath, next);
+        ApplyConfig(next);
+    }
+
+    private void ApplyConfig(ForgeConfig next)
+    {
+        Config = CurrentRun?.Apply(next) ?? next;
+        Defaults = next;
+        if (!next.Enabled)
+        {
+            _session?.Dispose();
+            foreach (var item in _retired) item.Session.Dispose();
+        }
+        else _session?.UpdateProvider(next.Provider, Generator(next.Provider, _generationJournal, _recordReasoning));
+    }
+
+    private static OpenAiCardGenerator Generator(ProviderConfig provider, JsonlJournal? journal, bool reasoning) =>
+        new(Http, provider, response => journal?.Append("generation_response", response with
+        { ReasoningContent = reasoning ? response.ReasoningContent : null }));
+
     internal bool IsSingleplayer => RunManager.Instance.NetService?.Type == NetGameType.Singleplayer;
     internal bool CanGenerate(IRunState run) =>
-        run.GameMode == GameMode.Standard && IsSingleplayer && config.Enabled && config.GeneratedCardsPerReward > 0;
+        run.GameMode == GameMode.Standard && IsSingleplayer && Config.Enabled && Config.GeneratedCardsPerReward > 0;
 
     // Match native RewardsSet.WithRewardsFromRoom: the final act's bosses have no card rewards.
     internal static bool HasCombatCardReward(ICombatState combat) => combat.Encounter?.RoomType != RoomType.Boss
@@ -54,7 +106,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     {
         RunManager.Instance.RunStarted += run => Bootstrap.Safe(() =>
         {
-            if (CanGenerate(run) && LocalContext.GetMe(run) is { } player) EnsurePool(player);
+            if (run.GameMode == GameMode.Standard && IsSingleplayer && LocalContext.GetMe(run) is { } player) EnsurePool(player);
             else StopRun();
         });
         var manager = CombatManager.Instance;
@@ -72,18 +124,18 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
         var player = LocalContext.GetMe(combat);
         if (player is null) return;
         EnsurePool(player);
+        _pool!.SetHistoryLimit(Config.PromptHistoryLimit);
         _player = player;
         _combat = combat;
         _sessionFloor = _player.RunState.TotalFloor;
         _capture = new StateCapture();
         string key = CombatKey(_player);
         string filename = key + "-" + DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfffffff") + ".jsonl";
-        if (config.RecordGeneration) _generationJournal = new JsonlJournal(Path.Combine(root, "data", "generation", filename));
+        if (Config.RecordGeneration) _generationJournal = new JsonlJournal(Path.Combine(root, "data", "generation", filename));
         var generationJournal = _generationJournal;
         var pool = _pool!;
-        _session = new GenerationSession(key, config, new OpenAiCardGenerator(Http, config.Provider,
-            response => generationJournal?.Append("generation_response", response with
-            { ReasoningContent = config.RecordGenerationReasoning ? response.ReasoningContent : null })),
+        _recordReasoning = Config.RecordGenerationReasoning;
+        _session = new GenerationSession(key, Config, Generator(Config.Provider, generationJournal, _recordReasoning),
             (kind, value) => generationJournal?.Append(kind, value), cards =>
             {
                 int added = pool.Add(key, cards);
@@ -92,7 +144,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
         if (pool.HasReward(key)) _session.Seal(); // Reloading a shown reward must not farm fresh pool candidates.
         _lastContext = Context(combat);
         bool firstCombat = IsFirstCombat(combat.RunState);
-        Audit("generation_session", new { key, floor = _player.RunState.TotalFloor, timing = config.GenerationTiming,
+        Audit("generation_session", new { key, floor = _player.RunState.TotalFloor, timing = Config.GenerationTiming,
             initial_trigger = firstCombat ? "combat_began" : "first_enemy_turn_ended", run_key = pool.RunKey });
         if (firstCombat) MaybePrefetch(_lastContext, firstCombatStarted: true);
     }
@@ -119,7 +171,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
         var promptEvent = ObservationProjector.CompactEvent(eventData);
         _summary.Add(promptEvent, _player.Character.Id.Entry);
         _events.Enqueue(promptEvent);
-        while (_events.Count > config.PromptEventLimit) _events.Dequeue();
+        while (_events.Count > Config.PromptEventLimit) _events.Dequeue();
         if (entry is CardPlayFinishedEntry)
         {
             _lastContext = Context(combat);
@@ -135,7 +187,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
 
     private void MaybePrefetch(GenerationContext context, bool firstCombatStarted = false)
     {
-        if (config.GenerationTiming == GenerationTiming.Prefetch)
+        if (Config.GenerationTiming == GenerationTiming.Prefetch)
             _session?.TryPrefetch(context, DateTimeOffset.UtcNow, firstEnemyTurnEnded: _firstEnemyTurnEnded,
                 firstCombatStarted: firstCombatStarted);
     }
@@ -149,9 +201,9 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
         // Cleanup may already have emptied combat piles; retain the last detached combat state.
         if (_lastContext is not null) _lastContext = _lastContext with
         { Run = _capture.Detach(_capture.Run(_player)), CombatSummary = finalSummary, FirstRoundSummary = _firstRoundSummary };
-        if (won && config.GenerationTiming == GenerationTiming.Prefetch && _session is { HasRequests: false } && _lastContext is not null)
+        if (won && Config.GenerationTiming == GenerationTiming.Prefetch && _session is { HasRequests: false } && _lastContext is not null)
             _session.TryPrefetch(_lastContext, DateTimeOffset.UtcNow, combatEnded: true);
-        if (config.GenerationTiming == GenerationTiming.Prefetch) _session?.Seal();
+        if (Config.GenerationTiming == GenerationTiming.Prefetch) _session?.Seal();
         if (!won) StopRun();
     }
 
@@ -170,7 +222,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
         if (!CanGenerate(player.RunState)) return;
         string key = CombatKey(player);
         if (_session?.Key != key) return;
-        if (config.GenerationTiming == GenerationTiming.WaitOnReward && !_frozen && _lastContext is not null)
+        if (Config.GenerationTiming == GenerationTiming.WaitOnReward && !_frozen && _lastContext is not null)
         {
             // Update deck/HP after combat cleanup, retaining the final combat state and sequence.
             var context = _lastContext with { Run = _capture.Detach(_capture.Run(player)) };
@@ -196,7 +248,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
                 if (restored.Length > 3) restored = null; }
             catch { Log.Warn("[NeowsCompany] Invalid legacy reward cache ignored."); }
         }
-        var cards = _pool!.FreezeReward(key, config.GeneratedCardsPerReward, restored, combatKey);
+        var cards = _pool!.FreezeReward(key, Config.GeneratedCardsPerReward, restored, combatKey);
         if (_session?.Key == combatKey)
         {
             _frozen = true; _session.Seal();
@@ -234,7 +286,9 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     {
         if (_pool?.RunKey == key) return;
         StopRun();
-        _pool = new CandidatePool(Path.Combine(root, "data", "runs", key + ".json"), key, config.CandidatePoolCapacity, config.PromptHistoryLimit);
+        _pool = new CandidatePool(Path.Combine(root, "data", "runs", key + ".json"), key, Defaults.CandidatePoolCapacity,
+            Defaults.PromptHistoryLimit, RunSettings.Capture(Defaults));
+        Config = _pool.Settings!.Apply(Defaults);
     }
 
     internal void UnloadRun(int floor, bool graceful)
@@ -251,6 +305,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig config)
     internal void StopRun()
     {
         _pool?.Close(); _pool = null;
+        Config = Defaults;
         _session?.Dispose();
         foreach (var item in _retired) item.Session.Dispose();
         _retired.Clear();

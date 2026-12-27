@@ -37,18 +37,29 @@ public sealed record CharacterMechanics(Mechanic Enabled = Mechanic.None)
     public bool Stretch => Enabled.HasFlag(Mechanic.Stretch);
     public bool Archery => Enabled.HasFlag(Mechanic.Archery);
 
-    public static CharacterMechanics FromRun(JsonElement run)
+    public static CharacterMechanics FromRun(JsonElement run) => Resolve(run, new());
+
+    public static CharacterMechanics Resolve(JsonElement run, MechanicsConfig settings)
     {
-        if (run.ValueKind != JsonValueKind.Object) return new();
-        var enabled = Text(run, "character") switch
-        {
-            "SILENT" => Mechanic.Silent,
-            "REGENT" => Mechanic.Regent,
-            "NECROBINDER" => Mechanic.Necrobinder,
-            "DEFECT" => Mechanic.Defect,
-            "FOOL" => Mechanic.Fool,
-            _ => Mechanic.None
-        };
+        var enabled = settings.Selected();
+        if (settings.Mode == MechanicsMode.CustomOnly) return new(enabled);
+        if (settings.Mode == MechanicsMode.Auto) enabled = CharacterDefaults(Text(run, "character"));
+        if (run.ValueKind != JsonValueKind.Object) return new(enabled);
+        return Expand(run, enabled);
+    }
+
+    private static Mechanic CharacterDefaults(string? character) => character switch
+    {
+        "SILENT" => Mechanic.Silent,
+        "REGENT" => Mechanic.Regent,
+        "NECROBINDER" => Mechanic.Necrobinder,
+        "DEFECT" => Mechanic.Defect,
+        "FOOL" => Mechanic.Fool,
+        _ => Mechanic.None
+    };
+
+    private static CharacterMechanics Expand(JsonElement run, Mechanic enabled)
+    {
         if (run.TryGetProperty("relics", out var relics) && relics.ValueKind == JsonValueKind.Array
             && relics.EnumerateArray().Any(r => Text(r, "id") == "PRISMATIC_GEM")) return new(Mechanic.All);
         if (run.TryGetProperty("deck", out var deck) && deck.ValueKind == JsonValueKind.Array)

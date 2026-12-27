@@ -40,7 +40,7 @@ try
         });
         var batch = await generator.GenerateAsync(PromptBuilder.Build(config, context), default);
         if (batch.Cards.Length != config.GeneratedCardsPerReward) throw new FormatException("Wrong card count.");
-        var mechanics = CharacterMechanics.FromRun(context.Run);
+        var mechanics = CharacterMechanics.Resolve(context.Run, config.Mechanics);
         batch = batch with { Cards = batch.Cards.Select(mechanics.ValidateGenerated).ToArray() };
         AtomicStore.Write(Path.GetFullPath(output), batch);
         Console.WriteLine($"Generated {batch.Cards.Length} validated cards.");

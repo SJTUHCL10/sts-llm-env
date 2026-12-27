@@ -55,12 +55,12 @@ public static class ObservationProjector
         return result;
     }
     // A design view, not a combat/session serialization. Unknown fields are omitted, never replaced with zero.
-    public static JsonElement Project(GenerationContext context, int historyLimit = 100)
+    public static JsonElement Project(GenerationContext context, int historyLimit = 100, CharacterMechanics? resolved = null)
     {
         var run = JsonNode.Parse(context.Run.GetRawText()) as JsonObject ?? new();
         var state = JsonNode.Parse(context.State.GetRawText()) as JsonObject ?? new();
         var result = Pick(run, "character", "ascension", "act", "floor", "gold", "hp", "max_hp");
-        var mechanics = CharacterMechanics.FromRun(context.Run);
+        var mechanics = resolved ?? CharacterMechanics.FromRun(context.Run);
         int? ascension = run["ascension"] is JsonValue ascensionValue && ascensionValue.TryGetValue<int>(out int level) && level >= 0
             ? level : null;
         if (run["planning"] is JsonObject planning)
