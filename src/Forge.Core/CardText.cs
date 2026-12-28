@@ -42,6 +42,15 @@ public static class CardText
             if (stat == "result_count") return chinese ? "本次消耗的牌数" : "the number of cards exhausted by that effect";
             if (stat == "melody") return chinese ? $"是否持有{Name(number.Id!, true)}旋律（有为1，无为0）"
                 : $"whether you have the {Name(number.Id!, false)} Melody (1 if present, 0 otherwise)";
+            if (stat == "enemy_count") return chinese ? "敌人数量" : "the number of hittable enemies";
+            if (number.Of is "all_enemies" or "event.targets")
+            {
+                string group = number.Of == "all_enemies" ? (chinese ? "所有敌人" : "all living enemies") : Target("event.targets", chinese);
+                if (stat == "impaled_arrows") return chinese ? group + "身上的箭矢总数" : "the total number of your arrows in " + group;
+                string attribute = Name(stat == "power" ? number.Id! : stat, chinese);
+                if (chinese) return group + "的" + attribute + (stat == "power" ? PowerUnit(number.Id!) + "数" : "") + "总和";
+                return "the total " + attribute + " of " + group;
+            }
             if (stat == "melody_count") return chinese ? "持有的旋律种数" : "the number of different Melodies you have";
             if (stat is "event_amount" or "damage_dealt") return chinese ? Name(stat, true) : stat == "event_amount" ? "the event amount" : "the damage dealt by the last attack";
             if (stat.StartsWith("event_", StringComparison.Ordinal)) return chinese ? Name(stat, true) : "the " + Name(stat, false);
@@ -51,10 +60,15 @@ public static class CardText
             {
                 "osty" => chinese ? "奥斯提的" : "Osty's ", "target" => chinese ? "目标的" : "target's ",
                 "event.actor" => chinese ? "事件执行者的" : "the event actor's ", "event.source" => chinese ? "事件来源生物的" : "the event source creature's ",
-                "event.subject" => chinese ? "事件受影响生物的" : "the affected creature's ", "event.target" => chinese ? "事件目标的" : "the event target's ",
+                "enemy" => chinese ? "目标敌人的" : "the selected enemy's ", "event.target" => chinese ? "事件目标的" : "the event target's ",
                 _ => chinese ? "你的" : "your "
             };
-            if (chinese && stat == "impaled_arrows") return subject.TrimEnd('的') + Name(stat, true);
+            if (stat == "impaled_arrows")
+            {
+                if (chinese) return subject.TrimEnd('的') + Name(stat, true);
+                string holder = number.Of == "target" ? "the target" : number.Of == "enemy" ? "the selected enemy" : Target("event.target", false);
+                return "the number of your arrows in " + holder;
+            }
             return subject + (stat is "energy" or "stars" && resource is not null ? resource(stat, "1") + (chinese ? "数量" : " amount")
                 : Name(stat == "power" ? number.Id! : stat, chinese) + (stat == "power" && chinese ? PowerUnit(number.Id!) + "数" : ""));
         }
@@ -109,7 +123,7 @@ public static class CardText
     {
         if (target?.Ref is { } reference) return reference switch
         {
-            "self" => chinese ? "你" : "you", "enemy" => chinese ? "目标敌人" : "the enemy", "random_enemy" => chinese ? "随机敌人" : "a random enemy", "all_enemies" => chinese ? "所有敌人" : "ALL enemies", "osty" => chinese ? "奥斯提" : "Osty", "this_card" => chinese ? "本牌" : "this card", "event.card" => chinese ? "该牌" : "that card", "event.target" => chinese ? "事件目标" : "the event target", "event.targets" => chinese ? "该事件的所有目标" : "all event targets", "event.actor" => chinese ? "事件执行者" : "the event actor", "event.source" => chinese ? "事件来源生物" : "the event source creature", "event.subject" => chinese ? "事件受影响生物" : "the affected creature", "first_orb" => chinese ? "最前方充能球" : "the first orb", "last_orb" => chinese ? "最后方充能球" : "the last orb", "all_orbs" => chinese ? "所有充能球" : "all orbs", _ => chinese ? "选中的牌" : "the selected cards"
+            "self" => chinese ? "你" : "you", "enemy" => chinese ? "目标敌人" : "the enemy", "random_enemy" => chinese ? "随机敌人" : "a random enemy", "all_enemies" => chinese ? "所有敌人" : "ALL enemies", "osty" => chinese ? "奥斯提" : "Osty", "this_card" => chinese ? "本牌" : "this card", "event.card" => chinese ? "该牌" : "that card", "event.target" => chinese ? "事件目标" : "the event target", "event.targets" => chinese ? "该事件的所有目标" : "all event targets", "event.actor" => chinese ? "事件执行者" : "the event actor", "event.source" => chinese ? "事件来源生物" : "the event source creature", "first_orb" => chinese ? "最前方充能球" : "the first orb", "last_orb" => chinese ? "最后方充能球" : "the last orb", "all_orbs" => chinese ? "所有充能球" : "all orbs", _ => chinese ? "选中的牌" : "the selected cards"
         };
         if (target?.Pile is not { } pile) return chinese ? "你" : "you";
         string zone = Pile(pile, chinese);
@@ -258,7 +272,7 @@ public static class CardText
             _ => chinese ? "本次事件数值" : "the event amount"
         };
         text = text.Replace(chinese ? "本次事件数值" : "the event amount", eventAmount, StringComparison.Ordinal);
-        foreach (string role in new[] { "actor", "source", "subject", "target", "targets" })
+        foreach (string role in new[] { "actor", "source", "target", "targets" })
         {
             string reference = Target("event." + role, chinese), resolved = EventReference(rule.Trigger, role, chinese);
             if (!chinese) text = text.Replace(reference + "'s", Possessive(resolved), StringComparison.Ordinal);
@@ -336,8 +350,7 @@ public static class CardText
         {
             "actor" => w?.Actor ?? (damage || trigger.Event == RuleEvent.PowerAmountChanged && w?.Target is not null ? null : block ? w?.Target ?? "self" : "self"),
             "source" => w?.Source,
-            "subject" => targetRelation ?? (received ? "self" : block ? w?.Actor ?? "self" : null),
-            "target" => received ? w?.Actor : targetRelation ?? (block ? w?.Actor ?? "self" : null),
+            "target" => targetRelation ?? (received ? "self" : block ? w?.Actor ?? "self" : null),
             _ => null
         };
         if (relation is "self" or "osty") return EventRelation(relation, chinese);
@@ -345,7 +358,7 @@ public static class CardText
         {
             if (role == "source") return chinese ? "引发此效果的敌人" : "the enemy causing this effect";
             if (damage && w?.Actor == "enemy" && w.Target == "enemy")
-                return role == "actor" || role == "target" && received
+                return role == "actor"
                     ? chinese ? "造成伤害的敌人" : "the enemy dealing damage"
                     : chinese ? "承受伤害的敌人" : "the enemy taking damage";
             return chinese ? "该敌人" : "that enemy";
@@ -356,10 +369,10 @@ public static class CardText
             "actor" when block => chinese ? "获得格挡的生物" : "the creature gaining Block",
             "actor" when trigger.Event == RuleEvent.PowerAmountChanged => chinese ? "改变状态层数的生物" : "the creature changing the power",
             "source" => chinese ? "引发此效果的生物" : "the creature causing this effect",
-            "target" when received => chinese ? "伤害来源" : "the damage dealer",
-            "target" or "subject" when damage => chinese ? "该目标" : "that target",
-            "target" or "subject" when block => chinese ? "获得格挡的生物" : "the creature gaining Block",
-            "target" or "subject" when trigger.Event is RuleEvent.ArrowImpaled or RuleEvent.ArrowDislodged => chinese ? "该敌人" : "that enemy",
+            "target" when damage => chinese ? "该目标" : "that target",
+            "target" when block => chinese ? "获得格挡的生物" : "the creature gaining Block",
+            "target" when trigger.Event is RuleEvent.ArrowImpaled or RuleEvent.ArrowDislodged => chinese ? "该敌人" : "that enemy",
+            "target" when trigger.Event == RuleEvent.OrbEvoked => chinese ? "首个受影响的生物" : "the first affected creature",
             "targets" => chinese ? "本次影响的所有生物" : "all creatures affected this time",
             _ => chinese ? "该生物" : "that creature"
         };

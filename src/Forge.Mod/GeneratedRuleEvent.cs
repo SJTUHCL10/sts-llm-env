@@ -13,8 +13,7 @@ internal sealed record GeneratedRuleEvent(RuleEvent Kind)
     internal AbstractModel? SourceModel { get; init; }
     internal Creature? Actor { get; init; }
     internal Creature? Source { get; init; }
-    internal Creature? Subject { get; init; }
-    internal Creature? Target { get; init; }
+    internal Creature? Target => Targets.FirstOrDefault();
     internal Creature[] Targets { get; init; } = [];
     internal decimal Amount { get; init; }
     internal decimal TotalDamage { get; init; }
@@ -47,8 +46,8 @@ internal sealed record GeneratedRuleEvent(RuleEvent Kind)
         // Explicit relation filters may widen the default observation scope.
         return Kind switch
         {
-            RuleEvent.DamageReceived => trigger.Where?.Target is not null || Subject == owner,
-            RuleEvent.BlockGained => trigger.Where?.Actor is not null || trigger.Where?.Target is not null || Subject == owner,
+            RuleEvent.DamageReceived => trigger.Where?.Target is not null || Target == owner,
+            RuleEvent.BlockGained => trigger.Where?.Actor is not null || trigger.Where?.Target is not null || Target == owner,
             RuleEvent.DamageGiven => trigger.Where?.Actor is not null || Actor == owner,
             RuleEvent.PowerAmountChanged => trigger.Where?.Actor is not null || trigger.Where?.Target is not null || Actor == owner,
             _ => trigger.Where?.Actor is not null || Actor == owner

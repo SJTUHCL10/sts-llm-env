@@ -59,12 +59,12 @@ internal static class GeneratedEffectPreview
     {
         var effect = card.ActiveForm.AllEffects[index];
         // The hovered enemy belongs to the play, not to a separately rolled shot.
-        if (effect.Kind == EffectKind.ShootArrow && effect.Target?.Ref == "random_enemy") target = null;
+        var recipient = effect.Target?.Ref == "random_enemy" ? null : target;
         bool triggered = index >= card.ActiveForm.ImmediateEffects.Length;
-        variable.EnchantedValue = Modify(card, effect, variable.BaseValue, target, mode, false, triggered);
+        variable.EnchantedValue = Modify(card, effect, variable.BaseValue, recipient, mode, false, triggered);
         decimal amount = variable.BaseValue;
         if (runGlobalHooks && card.Owner?.PlayerCombatState is not null && (card.ActiveForm.IsImmediateRoot(index) || effect.Amount?.Value is not null)) amount = Resolve(card, index, target, mode);
-        variable.PreviewValue = Modify(card, effect, amount, target, mode, runGlobalHooks, triggered);
+        variable.PreviewValue = Modify(card, effect, amount, recipient, mode, runGlobalHooks, triggered);
     }
     // Deterministic preceding resource effects only. Do not consume RNG, choose cards, channel or apply powers in previews.
     internal static decimal Resolve(NeowGeneratedCard card, int index, Creature? target, CardPreviewMode mode, NumberExpression? quantity = null)
@@ -80,7 +80,12 @@ internal static class GeneratedEffectPreview
         int paidEnergy = card.EnergyCost.CostsX ? energy : Math.Min(energy, card.EnergyCost.GetWithModifiers(CostModifiers.All));
         int paidStars = card.HasStarCostX ? stars : Math.Min(stars, Math.Max(0, card.GetStarCostWithModifiers()));
         if (inHand) { hand--; stars -= paidStars; energy -= paidEnergy; }
-        var context = new GeneratedExecutionContext(card, new MegaCrit.Sts2.Core.GameActions.Multiplayer.BlockingPlayerChoiceContext());
+        var context = new GeneratedExecutionContext(card, new MegaCrit.Sts2.Core.GameActions.Multiplayer.BlockingPlayerChoiceContext()) { PreviewEnemy = target };
+        Creature? Recipient(CardEffect effect) => effect.Target?.Ref switch
+        {
+            "random_enemy" => null, "osty" => owner.Osty, null or "self" => owner.Creature, _ => target
+        };
+        Creature? recipient = target;
         bool HasMelody(CardTag tag) => (inHand && card.Tags.Contains(tag))
             || owner.Creature.CombatState is not null && MelodyCmd.HasMelody(owner, tag);
         decimal Read(NumberExpression n) => n.Stat switch
@@ -94,7 +99,7 @@ internal static class GeneratedEffectPreview
             "max_hp" when n.Of is null or "self" => maxHp,
             "paid_energy" => paidEnergy, "paid_stars" => paidStars,
             "block" when n.Of is null or "self" => block,
-            _ => context.Read(n, target)
+            _ => context.Read(n, recipient)
         };
         decimal Amount(CardEffect effect, int slot) => effect.Amount?.Value is not null ? card.DynamicVars[$"E{slot}"].BaseValue
             : card.DynamicVars[$"E{slot}"].BaseValue + EffectRules.Evaluate(effect.Amount, Read);
@@ -106,8 +111,10 @@ internal static class GeneratedEffectPreview
                 int i = slot;
                 if (i >= index) break;
                 slot += CardEffect.Flatten([preceding]).Count();
-                if (!EffectRules.Matches(preceding.Condition, Read)) continue;
+                recipient = target;
                 int repetitions = EffectRules.Count(EffectRules.Evaluate(preceding.Repeat, Read, 1));
+                recipient = Recipient(preceding);
+                if (!EffectRules.Matches(preceding.Condition, Read)) continue;
                 if (repetitions > 4096) break;
                 for (int r = 0; r < repetitions; r++)
                 {
@@ -138,7 +145,10 @@ internal static class GeneratedEffectPreview
                 }
             }
         }
-        return quantity is null ? Amount(card.ActiveForm.AllEffects[index], index) : EffectRules.Evaluate(quantity, Read, 1);
+        var current = card.ActiveForm.AllEffects[index];
+        recipient = quantity is null || ReferenceEquals(quantity, current.Hits) || current.Kind == EffectKind.DislodgeArrow && ReferenceEquals(quantity, current.Count)
+            ? Recipient(current) : target;
+        return quantity is null ? Amount(current, index) : EffectRules.Evaluate(quantity, Read, 1);
     }
 }
 internal interface IGeneratedPreviewVar { void SetUpgradeHighlight(bool value); }

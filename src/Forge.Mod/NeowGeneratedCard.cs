@@ -62,7 +62,7 @@ public sealed class NeowGeneratedCard : CardModel
     public override CardPoolModel Pool => (IsMutable ? Owner?.Character.CardPool : null) ?? ModelDb.CardPool<TokenCardPool>();
     public override CardType Type => _definition.Type switch { ForgeCardType.Attack => CardType.Attack, ForgeCardType.Power => CardType.Power, _ => CardType.Skill };
     public override CardRarity Rarity => _definition.Rarity switch { ForgeRarity.Rare => CardRarity.Rare, ForgeRarity.Uncommon => CardRarity.Uncommon, _ => CardRarity.Common };
-    public override TargetType TargetType => ActiveForm.ImmediateEffects.Any(e => e.Target?.Ref == "enemy") ? TargetType.AnyEnemy
+    public override TargetType TargetType => ActiveForm.RequiresEnemy ? TargetType.AnyEnemy
         : ActiveForm.ImmediateEffects.Any(e => e.Target?.Ref == "all_enemies") ? TargetType.AllEnemies : TargetType.Self;
     // Listener block is produced by a power, not by playing this card.
     public override bool GainsBlock => ActiveForm.ImmediateEffects.Any(e => e.Kind == EffectKind.Block);

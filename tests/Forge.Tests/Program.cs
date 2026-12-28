@@ -544,6 +544,20 @@ await Test("symbolic damage and block use equal amounts while numeric previews r
     Check(CardText.Number(new() { Stat = "damage_dealt" }, true) == "攻击造成的伤害");
     return Task.CompletedTask;
 });
+await Test("explicit self actions normalize to the default actor without changing event filters", async () =>
+{
+    var damage = Wire.Decode<CardEffect>("""{"kind":"damage","target":"enemy","amount":5,"actor":"self"}""");
+    var block = new CardEffect { Kind = EffectKind.Block, Actor = "self", Amount = 2 };
+    CardDefinition With(CardEffect attack) => valid with { Type = ForgeCardType.Attack,
+        Forms = valid.Forms.Select(f => f with { Effects = [attack, block] }).ToArray() };
+    var card = CardValidator.Validate(With(damage));
+    Check(damage.Actor is null && block.Actor is null && !Wire.Encode(damage).Contains("\"actor\""));
+    Check(CandidatePool.Fingerprint(card) == CandidatePool.Fingerprint(With(damage with { Actor = null })));
+    Check(Wire.Decode<EventFilter>("""{"actor":"self"}""").Actor == "self");
+    CardValidator.Validate(With(damage with { Actor = "osty" }));
+    await Reject(() => CardValidator.Validate(With(damage with { Actor = "enemy" })));
+    await Reject(() => CardValidator.Validate(With(block with { Actor = "osty" }) with { Type = ForgeCardType.Skill }));
+});
 await Test("Osty generation restricts ineffective powers and block without rejecting saved definitions", async () =>
 {
     var mechanics = new CharacterMechanics(Mechanic.All);
@@ -2010,7 +2024,7 @@ await Test("event filters and source references render all meaningful restrictio
     var rule = new CardRule
     {
         Trigger = new() { Event = RuleEvent.PowerAmountChanged, Filter = new() { MinCost = 2, Tag = "strike" }, Where = new() { Actor = "self", Target = "enemy", Power = "vulnerable", PowerType = "debuff", Temporary = false, OwnTurn = true, SourceKind = "card" } },
-        Effects = [new() { Kind = EffectKind.Damage, Target = "event.subject", Amount = new() { Stat = "event_amount" } }]
+        Effects = [new() { Kind = EffectKind.Damage, Target = "event.target", Amount = new() { Stat = "event_amount" } }]
     };
     string text = CardText.RenderRule(rule, true);
     foreach (string phrase in new[] { "给予敌人易伤", "排除临时能力", "你的回合", "由卡牌引发", "耗能至少", "打击", "该敌人", "能力层数变化量" }) Check(text.Contains(phrase));
@@ -2043,7 +2057,7 @@ await Test("event descriptions use native-style subjects and preserve damage and
     var received = mark with
     {
         Trigger = new() { Event = RuleEvent.DamageReceived, Where = new() { Actor = "enemy", Target = "osty", Source = "enemy", SourceKind = "card", Attack = false, OwnTurn = false } },
-        Effects = [new() { Kind = EffectKind.Damage, Target = "event.target", Amount = new() { Stat = "hp", Of = "event.subject" } }]
+        Effects = [new() { Kind = EffectKind.Damage, Target = "event.actor", Amount = new() { Stat = "hp", Of = "event.target" } }]
     };
     text = CardText.RenderRule(received, true);
     foreach (string phrase in new[] { "奥斯提受到敌人造成的非攻击伤害", "由敌人的卡牌引发", "仅在敌方回合", "对该敌人造成等量于奥斯提的当前生命值的伤害" }) Check(text.Contains(phrase));
@@ -2058,7 +2072,7 @@ await Test("recipient-only power changes keep unknown appliers and card actors s
     var rule = new CardRule
     {
         Trigger = new() { Event = RuleEvent.PowerAmountChanged, Where = new() { Target = "enemy", Power = "strength", PowerType = "debuff" } },
-        Effects = [new() { Kind = EffectKind.Damage, Target = "event.actor", Amount = new() { Stat = "hp", Of = "event.subject" } }]
+        Effects = [new() { Kind = EffectKind.Damage, Target = "event.actor", Amount = new() { Stat = "hp", Of = "event.target" } }]
     };
     string text = CardText.RenderRule(rule, true, combatIsImplicit: true);
     Check(text.StartsWith("每当敌人的力量层数发生负面变化时，"));
@@ -2070,9 +2084,9 @@ await Test("recipient-only power changes keep unknown appliers and card actors s
     var evoke = rule with { Trigger = new() { Event = RuleEvent.OrbEvoked, Where = new() { Orb = "lightning", Target = "enemy" } } };
     text = CardText.RenderRule(evoke, true);
     Check(text.Contains("每当你激发闪电充能球时（至少影响敌人）"));
-    evoke = evoke with { Effects = [new() { Kind = EffectKind.Damage, Target = "event.target", Amount = new() { Stat = "hp", Of = "event.subject" } }] };
+    evoke = evoke with { Effects = [new() { Kind = EffectKind.Damage, Target = "event.target", Amount = new() { Stat = "hp", Of = "event.target" } }] };
     text = CardText.RenderRule(evoke, true);
-    Check(text.Contains("对该生物造成等量于该生物的当前生命值的伤害") && !text.Contains("该敌人"));
+    Check(text.Contains("对首个受影响的生物造成等量于首个受影响的生物的当前生命值的伤害") && !text.Contains("该敌人"));
     return Task.CompletedTask;
 });
 await Test("power change polarity is part of the trigger and temporary durations stay with their effect", () =>
@@ -2168,7 +2182,7 @@ await Test("Fool cards round trip with shared tags and both ordered shot payoff 
     Check(session.TryPrefetch(context with { Run = Wire.Decode<JsonElement>("""{"character":"FOOL"}""") }, DateTimeOffset.UtcNow));
     await session.WaitForPendingAsync();
     Check(published.Single().Tags!.SequenceEqual(["wah", "cho"]));
-    Check(ready.GetProperty("card_protocol").GetInt32() == 10
+    Check(ready.GetProperty("card_protocol").GetInt32() == 11
         && ready.GetProperty("card_texts")[0][1].GetString()!.Contains("伤害3次"));
 });
 await Test("random Shoot cards use the native short wording without hiding other constraints", () =>
@@ -2259,9 +2273,46 @@ await Test("exhaust result bindings are lexical and sadness can be created but c
     await Reject(() => CardValidator.Validate(Card(fatal, draw)));
     await Reject(() => CardValidator.Validate(Card(create with { Card = create.Card! with { Upgraded = true } })));
 });
-await Test("protocol ten rejects previous pools and whole-attack events", async () =>
+await Test("v11 enemy references require aim even in nested conditions, selectors and shot payoffs", async () =>
 {
-    Check(MechanicCatalog.ProtocolVersion == 10);
+    var enemy = new NumberExpression { Stat = "impaled_arrows", Of = "enemy" };
+    var value = new NumberExpression { Add = [1, new() { Mul = [2, enemy] }] };
+    var draw = new CardEffect { Kind = EffectKind.Draw, Amount = 1 };
+    CardDefinition Card(CardEffect effect, bool rule = false)
+    {
+        CardForm form = rule ? new() { Cost = new(), Rules = [new() { Trigger = new() { Event = RuleEvent.OrbEvoked }, Effects = [effect] }] }
+            : new() { Cost = new(), Effects = [effect] };
+        return valid with { Type = effect.Kind == EffectKind.ShootArrow ? ForgeCardType.Attack : ForgeCardType.Skill, Forms = [form, form] };
+    }
+    var shot = new CardEffect { Kind = EffectKind.ShootArrow, Target = "random_enemy", Amount = 5 };
+    foreach (var effect in new CardEffect[] {
+        draw with { Amount = value }, draw with { Repeat = value },
+        draw with { Condition = new() { Not = new() { Any = [new() { Op = Comparison.Gt, Left = value, Right = 0 }] } } },
+        new() { Kind = EffectKind.Discard, Target = new() { Pile = CardPileName.Hand, Pick = SelectionMode.Random, Count = value } },
+        new() { Kind = EffectKind.DislodgeArrow, Target = "all_enemies", Count = value },
+        shot with { Hits = value }, shot with { OnShoot = [shot with { OnFatal = [draw with { Amount = value }] }] }
+    }) Check(CardValidator.Validate(Card(effect)).Forms[0].RequiresEnemy);
+    foreach (var stat in new[] { "hp", "max_hp", "block", "power", "impaled_arrows" })
+    {
+        var read = new NumberExpression { Stat = stat, Id = stat == "power" ? "poison" : null, Of = "all_enemies" };
+        Check(!CardValidator.Validate(Card(draw with { Amount = read })).Forms[0].RequiresEnemy);
+        CardValidator.Validate(Card(draw with { Amount = read with { Of = "event.targets" } }, true));
+        await Reject(() => CardValidator.Validate(Card(draw with { Amount = read with { Of = "event.targets" } })));
+    }
+    await Reject(() => CardValidator.Validate(Card(draw with { Repeat = value }, true)));
+    await Reject(() => CardValidator.Validate(Card(draw with { Amount = new() { Stat = "hp", Of = "event.subject" } }, true)));
+    await Reject(() => CardValidator.Validate(Card(new() { Kind = EffectKind.Block, Amount = 1, Target = "event.subject" }, true)));
+    await Reject(() => CardValidator.Validate(Card(draw with { Amount = new() { Stat = "enemy_count", Of = "self" } })));
+    CardValidator.Validate(Card(new() { Kind = EffectKind.Channel, Orb = "frost", Amount = new() { Stat = "enemy_count" } }));
+    Check(CardText.Number(enemy, true) == "目标敌人身上的箭矢数");
+    Check(CardText.Number(new() { Stat = "power", Id = "poison", Of = "all_enemies" }, true) == "所有敌人的中毒层数总和");
+    Check(CardText.Number(new() { Stat = "hp", Of = "event.targets" }, false) == "the total hp of all event targets");
+    var prompt = PromptBuilder.Build(config, context).System;
+    Check(prompt.Contains("enemy_count") && prompt.Contains("of:enemy") && prompt.Contains("of:event.targets") && !prompt.Contains("event.subject"));
+});
+await Test("protocol eleven rejects previous pools and whole-attack events", async () =>
+{
+    Check(MechanicCatalog.ProtocolVersion == 11);
     string system = PromptBuilder.Build(config, context).System;
     Check(!system.Contains("attack_completed"));
     var necro = context with { Run = JsonSerializer.SerializeToElement(new { character = "NECROBINDER" }) };
@@ -2270,7 +2321,7 @@ await Test("protocol ten rejects previous pools and whole-attack events", async 
     try { Wire.Decode<EffectTrigger>("{\"event\":\"attack_completed\"}"); throw new Exception("Removed event accepted."); }
     catch (JsonException) { }
     string directory = TestDirectory(), path = Path.Combine(directory, "pool.json");
-    foreach (int protocol in new[] { 7, 8, 9 })
+    foreach (int protocol in new[] { 7, 8, 9, 10 })
     {
         File.WriteAllText(path, Wire.Encode(new CandidatePoolSnapshot { CardProtocol = protocol, RunKey = "old" }));
         await Reject(() => new CandidatePool(path, "old", 10));

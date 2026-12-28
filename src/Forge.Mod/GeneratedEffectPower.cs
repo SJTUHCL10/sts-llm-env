@@ -126,7 +126,7 @@ public sealed class GeneratedEffectPower : PowerModel
         var played = new GeneratedRuleEvent(RuleEvent.CardPlayed)
         {
             Actor = cardPlay.Player.Creature, Source = cardPlay.Player.Creature, SourceModel = cardPlay.Card, Card = cardPlay.Card, Play = cardPlay,
-            Target = cardPlay.Target, Subject = cardPlay.Target, Targets = cardPlay.Target is { } target ? [target] : []
+            Targets = cardPlay.Target is { } target ? [target] : []
         };
         string[] melodies = _snapshot is not null && Form.Listeners.Any(rule => rule.Trigger.Event == RuleEvent.MelodyGained)
             ? NativeMechanics.Melodies.Where(melody => cardPlay.Card.Tags.Contains(melody.Tag) && MelodyCmd.IsFirstPlayOfMelody(cardPlay, melody.Tag))
@@ -145,34 +145,34 @@ public sealed class GeneratedEffectPower : PowerModel
     public override Task AfterCardGeneratedForCombat(CardModel card, Player? creator) => Fire(new BlockingPlayerChoiceContext(), CardEvent(RuleEvent.CardGenerated, card) with { Actor = creator?.Creature, Source = creator?.Creature });
     public override Task AfterDamageReceived(PlayerChoiceContext choiceContext, Creature target, DamageResult result, ValueProp props, Creature? dealer, CardModel? cardSource) => Fire(choiceContext, new(RuleEvent.DamageReceived)
     {
-        Actor = dealer, Source = dealer, SourceModel = cardSource, Subject = target, Target = dealer, Targets = [target], Card = cardSource,
+        Actor = dealer, Source = dealer, SourceModel = cardSource, Targets = [target], Card = cardSource,
         Amount = result.UnblockedDamage, TotalDamage = result.TotalDamage, UnblockedDamage = result.UnblockedDamage, Attack = props.IsPoweredAttack()
     });
     public override Task AfterDamageGiven(PlayerChoiceContext choiceContext, Creature? dealer, DamageResult result, ValueProp props, Creature target, CardModel? cardSource) => Fire(choiceContext, new(RuleEvent.DamageGiven)
     {
-        Actor = dealer, Source = dealer, SourceModel = cardSource, Subject = target, Target = target, Targets = [target], Card = cardSource,
+        Actor = dealer, Source = dealer, SourceModel = cardSource, Targets = [target], Card = cardSource,
         Amount = result.TotalDamage, TotalDamage = result.TotalDamage, UnblockedDamage = result.UnblockedDamage, Attack = props.IsPoweredAttack()
     });
     public override Task AfterBlockGained(Creature creature, decimal amount, ValueProp props, CardModel? cardSource) => amount > 0 ? Fire(new BlockingPlayerChoiceContext(), new(RuleEvent.BlockGained)
     {
-        Actor = creature, Source = cardSource?.Owner?.Creature, SourceModel = cardSource, Subject = creature, Target = creature, Targets = [creature], Card = cardSource, Amount = amount
+        Actor = creature, Source = cardSource?.Owner?.Creature, SourceModel = cardSource, Targets = [creature], Card = cardSource, Amount = amount
     }) : Task.CompletedTask;
     public override Task AfterPowerAmountChanged(PlayerChoiceContext choiceContext, PowerModel power, decimal amount, Creature? applier, CardModel? cardSource) => amount != 0 ? Fire(choiceContext, new(RuleEvent.PowerAmountChanged)
     {
-        Actor = applier, Source = applier, SourceModel = cardSource, Subject = power.Owner, Target = power.Owner, Targets = [power.Owner], Card = cardSource,
+        Actor = applier, Source = applier, SourceModel = cardSource, Targets = [power.Owner], Card = cardSource,
         Amount = amount, Power = GeneratedRuleEvent.PowerAlias(power), PowerType = power.GetTypeForAmount(amount).ToString().ToLowerInvariant(), Temporary = power is ITemporaryPower
     }) : Task.CompletedTask;
     public override Task AfterSummon(PlayerChoiceContext choiceContext, Player summoner, decimal amount) => Fire(choiceContext, new(RuleEvent.Summoned) { Actor = summoner.Creature, Amount = amount });
     public override Task AfterForge(decimal amount, Player forger, AbstractModel? source) => amount > 0 ? Fire(new BlockingPlayerChoiceContext(), new(RuleEvent.Forged)
     {
         Actor = forger.Creature, Source = GeneratedRuleEvent.ModelOwner(source), SourceModel = source, Card = source as CardModel,
-        Subject = forger.Creature, Target = forger.Creature, Targets = [forger.Creature], Amount = amount
+        Targets = [forger.Creature], Amount = amount
     }) : Task.CompletedTask;
     public override Task AfterStarsGained(int amount, Player gainer) => ResourceEvent(RuleEvent.StarsGained, amount, gainer);
     public override Task AfterStarsSpent(int amount, Player spender) => ResourceEvent(RuleEvent.StarsSpent, amount, spender);
     private Task ResourceEvent(RuleEvent kind, int amount, Player player) => amount > 0 ? Fire(new BlockingPlayerChoiceContext(), new(kind)
     {
-        Actor = player.Creature, Subject = player.Creature, Target = player.Creature, Targets = [player.Creature], Amount = amount
+        Actor = player.Creature, Targets = [player.Creature], Amount = amount
     }) : Task.CompletedTask;
     public override Task AfterOrbChanneled(PlayerChoiceContext choiceContext, Player player, OrbModel orb) => Fire(choiceContext, new(RuleEvent.OrbChanneled)
     {
@@ -180,11 +180,11 @@ public sealed class GeneratedEffectPower : PowerModel
     });
     public override Task AfterOrbEvoked(PlayerChoiceContext choiceContext, OrbModel orb, IEnumerable<Creature> targets)
     {
-        var affected = targets.Distinct().ToArray();
+        var affected = targets.ToArray();
         return Fire(choiceContext, new(RuleEvent.OrbEvoked)
         {
             Actor = orb.Owner.Creature, Source = orb.Owner.Creature, SourceModel = orb, Orb = GeneratedRuleEvent.OrbAlias(orb),
-            Target = affected.FirstOrDefault(), Subject = affected.FirstOrDefault(), Targets = affected
+            Targets = affected
         });
     }
     public override Task AfterArrowShot(Player owner, ArrowSlot? arrow, PlayerChoiceContext context, CardModel? source) =>
@@ -197,7 +197,7 @@ public sealed class GeneratedEffectPower : PowerModel
         Fire(context, new(kind)
         {
             Actor = owner.Creature, Source = owner.Creature, SourceModel = source, Card = source,
-            Subject = target, Target = target, Targets = target is null ? [] : [target], Amount = 1
+            Targets = target is null ? [] : [target], Amount = 1
         });
     private Task FireTurn(PlayerChoiceContext choice, RuleEvent kind) => Fire(choice, new GeneratedRuleEvent(kind) { Actor = Owner });
     private async Task Fire(PlayerChoiceContext choice, GeneratedRuleEvent occurrence)
@@ -213,8 +213,8 @@ public sealed class GeneratedEffectPower : PowerModel
         if (snapshot.SourceUpgraded) { source.UpgradeInternal(); source.FinalizeUpgradeInternal(); }
         var context = new GeneratedExecutionContext(source, choice, amounts: snapshot.Amounts)
         {
-            Triggered = true, EffectSource = this, EventCard = occurrence.Card, EventTarget = occurrence.Target, EventAmount = occurrence.Amount,
-            EventActor = occurrence.Actor, EventSource = occurrence.Source, EventSubject = occurrence.Subject, EventTargets = occurrence.Targets,
+            Triggered = true, EffectSource = this, EventCard = occurrence.Card, EventAmount = occurrence.Amount,
+            EventActor = occurrence.Actor, EventSource = occurrence.Source, EventTargets = occurrence.Targets,
             EventTotalDamage = occurrence.TotalDamage, EventUnblockedDamage = occurrence.UnblockedDamage,
             EventPaidEnergy = occurrence.Play?.Resources.EnergySpent ?? 0, EventPaidStars = occurrence.Play?.Resources.StarsSpent ?? 0,
             OriginCard = Owner.Player.PlayerCombatState?.AllCards.OfType<NeowGeneratedCard>().FirstOrDefault(card => card.InstanceKey == snapshot.SourceInstanceKey),

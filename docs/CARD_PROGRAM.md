@@ -1,6 +1,6 @@
-# 卡牌协议 v10
+# 卡牌协议 v11
 
-LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令执行，并从定义生成牌面文案。v10 增加卡牌标签、愚者机制和消耗结果绑定。候选池使用协议号 10。
+LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令执行，并从定义生成牌面文案。v11 支持读取指定敌人的属性、统计敌人数量和跨目标求和。候选池使用协议号 11。旧卡牌不迁移，尤其是受伤反击规则要把攻击者写为 `event.actor`。
 
 ## 两个完整形态
 
@@ -24,7 +24,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 
 ## 动作与目标
 
-动作公共字段：`kind,target?,amount?,repeat?,condition?`。默认目标为自己、重复一次；动作按顺序执行，随机目标每次重新抽取。无关字段会被拒绝。
+动作公共字段：`kind,target?,amount?,repeat?,condition?`。显式填写 `actor:"self"` 等同于省略执行者。默认目标为自己、重复一次；动作按顺序执行，随机目标每次重新抽取。无关字段会被拒绝。
 
 | kind | 必要参数 / 附加参数 |
 | --- | --- |
@@ -47,7 +47,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 | gain_arrow_slots | amount 个本场战斗箭位，每个新箭位自带一支箭 |
 | dislodge_arrow | 敌人、随机敌人、全体敌人或事件目标；按敌人取回自己的箭，count 省略则全部取回 |
 
-生物目标：`self/enemy/all_enemies/random_enemy/osty/event.target`。规则没有玩家当前选定的 `enemy`，应使用随机、全体或事件目标。即时攻击使用原生攻击修正；规则和技能中的直接伤害使用 Unpowered。`lose_hp` 绕过格挡并触发原生伤害流程。
+生物目标：`self/enemy/all_enemies/random_enemy/osty/event.actor/event.source/event.target/event.targets`。规则没有玩家当前选定的 `enemy`，应使用随机、全体或事件目标。即时攻击使用原生攻击修正；规则和技能中的直接伤害使用 Unpowered。`lose_hp` 绕过格挡并触发原生伤害流程。
 
 
 `gain_max_hp/lose_max_hp` 使用原生最大生命命令，玩家的变化永久保留。增加上限后按实际增加量调用回血；降低上限时，当前生命超过新上限的部分走原生扣血流程（来源为卡牌）。`gain_gold/lose_gold` 永久改变玩家金币，获得金币沿用原生修正与钩子，失去金币使用 Lost 类型且最低为零。四种动作都接受非负数值或动态表达式，可用于普通 effects、rules 或 on_fatal；不限制职业。
@@ -144,7 +144,30 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 
 v6 直接替换旧 div 语义，旧候选池不迁移；读取已有卡牌时也使用普通除法。新的小数语义不改为伤害倍率钩子：表达式先算出基础效果数值，再进入原生修正流程。
 
-生物数值：hp/max_hp/block/power，of 默认 self，可为 target/osty；规则中还可用 event.actor/event.source/event.subject/event.target，power 必须带 id。玩家数值：gold/energy/stars/hand_size/draw_size/discard_size/exhaust_size/orb_count/orb_capacity。上下文数值：paid_energy/paid_stars（安装规则那次打出的实付资源快照）、event_amount、damage_dealt（最近一个伤害动作的 TotalDamage）。v8 新增 event_total_damage/event_unblocked_damage（逐段伤害事件）、event_paid_energy/event_paid_stars（card_played 的触发出牌实付资源）、event_target_count（本次事件去重后的目标数，包括随后已死亡的目标）。状态在动作执行时读取。
+生物数值 `hp/max_hp/block/power` 的 `of` 默认为 `self`，其中 `power` 必须带 `id`。
+
+| of | 读取对象 |
+| --- | --- |
+| self / osty | 玩家自身或奥斯提 |
+| target | 当前动作的作用对象。群体动作按每个对象分别读取。没有当前对象时依次回退到事件首个目标、打牌目标 |
+| enemy | 打出本牌时指定的敌人。即时动作的条件、数量或嵌套表达式中出现此引用就需要选敌，规则禁用 |
+| all_enemies | 所有存活敌人的属性总和 |
+| event.actor / event.source / event.target | 事件执行者、来源生物、首个受影响对象，仅规则可用 |
+| event.targets | 本次事件所有受影响对象去重后的属性总和，仅规则可用 |
+
+求和保留正负号，空集合为 0。`impaled_arrows` 必须指定 `of`，允许 target、enemy、all_enemies、event.target、event.targets，只统计自己的箭矢。`enemy_count` 统计可攻击的敌人数，不接受 `of`。存活但不可攻击的敌人参与属性求和，不计入此数量。
+
+例如，以下三个独立动作分别根据指定敌人的易伤获得力量、根据所有存活敌人的中毒总层数获得格挡、按可攻击敌人的数量生成冰霜球。
+
+```json
+[
+  {"kind":"apply_power","power":"strength","amount":{"stat":"power","id":"vulnerable","of":"enemy"}},
+  {"kind":"block","amount":{"stat":"power","id":"poison","of":"all_enemies"}},
+  {"kind":"channel","orb":"frost","amount":{"stat":"enemy_count"}}
+]
+```
+
+玩家数值：gold/energy/stars/hand_size/draw_size/discard_size/exhaust_size/orb_count/orb_capacity。上下文数值：paid_energy/paid_stars（安装规则那次打出的实付资源快照）、event_amount、damage_dealt（最近一个伤害动作的 TotalDamage）。v8 新增 event_total_damage/event_unblocked_damage（逐段伤害事件）、event_paid_energy/event_paid_stars（card_played 的触发出牌实付资源）、event_target_count（本次事件去重后的目标数，包括随后已死亡的目标）。状态在动作执行时读取。
 
 条件为比较 `eq/ne/gt/ge/lt/le`，或 all/any/not。条件满足后执行动作；数值不存在的事件载荷为零，不存在的卡牌/目标不产生操作。目标相关条件按每个目标评估。
 
@@ -192,13 +215,13 @@ v6 直接替换旧 div 语义，旧候选池不迁移；读取已有卡牌时也
 ```json
 {
   "trigger":{"event":"power_amount_changed","where":{"actor":"self","target":"enemy","power_type":"debuff","temporary":false}},
-  "effects":[{"kind":"damage","target":"event.subject","amount":4}]
+  "effects":[{"kind":"damage","target":"event.target","amount":4}]
 }
 ```
 
-事件生物目标新增 `event.actor`、`event.source`、`event.subject`、`event.targets`。actor 为执行者（伤害施伤者／能力施加者；格挡为获得者），source 为已知来源生物，subject 为受影响生物，targets 为全部受影响生物，逐段伤害事件只有单次命中目标，激发球时保留所有目标；多目标动作仅对去重后的存活目标执行。subject 在多目标事件中为首个目标，按目标读取数值可用 `of:target`。缺失引用不操作，缺失生物数值读 0。card_played 的 target 来自该次出牌，非单目标牌可以为空。
+`event.actor` 是执行者，`event.source` 是已知来源生物。`event.targets` 包含本次事件所有受影响的生物，`event.target` 总是其中第一个。逐段伤害事件只有单次命中目标，激发球时保留所有目标。多目标动作仅对去重后的存活目标执行。缺失引用不操作，缺失生物数值读 0。card_played 的 target 来自该次出牌，非单目标牌可以为空。
 
-damage_received 为保存兼容继续将 event.target 设为攻击者、event_amount 设为未格挡伤害；event.subject/event.targets 才是实际受伤者。其余新事件的 event.target 为受影响对象。damage_given 按每段、每个目标分别触发，event_amount 为 TotalDamage，完全格挡仍可为正数；要求实际掉血时使用 event_unblocked_damage > 0。`where.target` 始终筛选真实受影响对象。
+damage_received 和 damage_given 都用 `event.actor` 表示攻击者，用 `event.target` 表示受伤者。damage_received 的 event_amount 是未格挡伤害。damage_given 按每段、每个目标分别触发，event_amount 为 TotalDamage，完全格挡仍可为正数；要求实际掉血时使用 event_unblocked_damage > 0。`where.target` 始终筛选真实受影响对象。
 
 “黑洞”式支出后收益应使用 `card_played + where.last_in_series:true + condition event_paid_stars > 0`，避免连打重复结算实付星；不要同时给同一个支出收益再加 stars_spent 监听。stars_spent 适合“群星之子”式付款时立即获得格挡。可执行例子见 [event-cards.json](../examples/event-cards.json)。
 

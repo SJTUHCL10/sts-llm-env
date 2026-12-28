@@ -10,8 +10,8 @@
     {
       "name": "逐击削弱", "type": "power", "rarity": "rare",
       "forms": [
-        {"cost":{"energy":2},"rules":[{"trigger":{"event":"damage_given","where":{"actor":"self","target":"enemy","attack":true}},"condition":{"op":"gt","left":{"stat":"event_total_damage"},"right":0},"effects":[{"kind":"apply_power","target":"event.subject","power":"weak","amount":1}]}]},
-        {"cost":{"energy":1},"rules":[{"trigger":{"event":"damage_given","where":{"actor":"self","target":"enemy","attack":true}},"condition":{"op":"gt","left":{"stat":"event_total_damage"},"right":0},"effects":[{"kind":"apply_power","target":"event.subject","power":"weak","amount":1}]}]}
+        {"cost":{"energy":2},"rules":[{"trigger":{"event":"damage_given","where":{"actor":"self","target":"enemy","attack":true}},"condition":{"op":"gt","left":{"stat":"event_total_damage"},"right":0},"effects":[{"kind":"apply_power","target":"event.target","power":"weak","amount":1}]}]},
+        {"cost":{"energy":1},"rules":[{"trigger":{"event":"damage_given","where":{"actor":"self","target":"enemy","attack":true}},"condition":{"op":"gt","left":{"stat":"event_total_damage"},"right":0},"effects":[{"kind":"apply_power","target":"event.target","power":"weak","amount":1}]}]}
       ]
     },
     {

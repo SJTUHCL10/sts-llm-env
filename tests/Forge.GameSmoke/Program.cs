@@ -703,7 +703,28 @@ static class Smoke
         EffectCondition Eq(string stat, decimal amount) => new() { Op = Comparison.Eq, Left = new() { Stat = stat }, Right = amount };
         try
         {
-            var noDealer = new GeneratedRuleEvent(RuleEvent.DamageGiven) { Subject = enemy, Target = enemy, Targets = [enemy] };
+            var selected = new NumberExpression { Stat = "power", Id = "vulnerable", Of = "enemy" };
+            var total = new NumberExpression { Stat = "power", Id = "poison", Of = "all_enemies" };
+            var count = new NumberExpression { Stat = "enemy_count" };
+            var values = new CardForm { Cost = new(), Effects = [
+                new() { Kind = EffectKind.ApplyPower, Power = "strength", Amount = selected },
+                new() { Kind = EffectKind.Block, Amount = total },
+                new() { Kind = EffectKind.Channel, Orb = "frost", Amount = count }] };
+            card.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "敌方数值", Type = ForgeCardType.Skill, Rarity = ForgeRarity.Rare, Forms = [values, values] });
+            Check(card.TargetType == TargetType.AnyEnemy);
+            ModelDb.Power<PoisonPower>().ToMutable().ApplyInternal(enemy, 8, silent: true);
+            ModelDb.Power<PoisonPower>().ToMutable().ApplyInternal(second, 3, silent: true);
+            var aimed = new CardPlay { Card = card, Player = owner, Target = enemy, Resources = new() { EnergySpent = 0, EnergyValue = 0, StarsSpent = 0, StarValue = 0 }, ResultPile = PileType.Discard, IsAutoPlay = false, PlayIndex = 0, PlayCount = 1 };
+            var read = new GeneratedExecutionContext(card, choice, aimed);
+            Check(read.Read(selected, owner.Creature) == 0);
+            ModelDb.Power<VulnerablePower>().ToMutable().ApplyInternal(enemy, 4, silent: true);
+            Check(read.Read(selected, owner.Creature) == 4 && read.Read(selected with { Of = "target" }, owner.Creature) == 0);
+            Check(read.Read(total) == 11 && read.Read(count) == 2 && read.Read(total with { Of = "event.targets" }) == 0);
+            Check(GeneratedEffectPreview.Resolve(card, 0, enemy, CardPreviewMode.Normal) == 4);
+            Check(GeneratedEffectPreview.Resolve(card, 0, second, CardPreviewMode.Normal) == 0);
+            Check(GeneratedEffectPreview.Resolve(card, 1, null, CardPreviewMode.Normal) == 11);
+            Check(GeneratedEffectPreview.Resolve(card, 2, null, CardPreviewMode.Normal) == 2);
+            var noDealer = new GeneratedRuleEvent(RuleEvent.DamageGiven) { Targets = [enemy] };
             var ownerWithoutPet = combat.Players.First(p => p != owner).Creature;
             Check(ownerWithoutPet.Player!.Osty is null && !noDealer.Matches(new() { Event = RuleEvent.DamageGiven }, ownerWithoutPet, noDealer.Facts(ownerWithoutPet)));
             var block = Listen(new() { Event = RuleEvent.BlockGained, Filter = new() { Id = "shiv" }, Where = new() { Actor = "self", Target = "self", Source = "self", SourceKind = "card" } }, Eq("event_amount", 3.5m));
@@ -715,7 +736,7 @@ static class Smoke
             var damage = Listen(new() { Event = RuleEvent.DamageGiven, Filter = new() { Type = "attack", Tag = "shiv", MinCost = 0, MaxCost = 0 }, Where = new() { Actor = "self", Target = "enemy", Attack = true } }, new()
             {
                 All = [Eq("event_amount", 7), Eq("event_total_damage", 7), Eq("event_unblocked_damage", 4),
-                    new() { All = [Eq("event_target_count", 1), new() { Op = Comparison.Eq, Left = new() { Stat = "hp", Of = "event.subject" }, Right = 50 }] }]
+                    new() { All = [Eq("event_target_count", 1), new() { Op = Comparison.Eq, Left = new() { Stat = "hp", Of = "event.target" }, Right = 50 }] }]
             });
             var hit = new DamageResult(enemy, ValueProp.Move) { BlockedDamage = 3, UnblockedDamage = 4 };
             damage.AfterDamageGiven(choice, owner.Creature, hit, ValueProp.Unpowered, enemy, sourceCard).GetAwaiter().GetResult();
@@ -735,6 +756,7 @@ static class Smoke
             repeated.AfterDamageGiven(choice, owner.Creature, new(enemy, ValueProp.Move) { BlockedDamage = 7 }, ValueProp.Move, enemy, sourceCard).GetAwaiter().GetResult();
             Check(Activations(repeated) == 5); // Fully blocked hits still produce damage events.
             var strength = (StrengthPower)ModelDb.Power<StrengthPower>().ToMutable(); strength.ApplyInternal(enemy, -2, silent: true);
+            Check(read.Read(new() { Stat = "power", Id = "strength", Of = "all_enemies" }) == -2);
             var changed = Listen(new() { Event = RuleEvent.PowerAmountChanged, Where = new() { Power = "strength", PowerType = "debuff", Temporary = false, Target = "enemy", Actor = "self" } }, Eq("event_amount", -2));
             changed.AfterPowerAmountChanged(choice, strength, -2, owner.Creature, sourceCard).GetAwaiter().GetResult();
             changed.AfterPowerAmountChanged(choice, strength, 2, owner.Creature, sourceCard).GetAwaiter().GetResult();
@@ -756,8 +778,8 @@ static class Smoke
             spending.AfterCardPlayed(choice, play).GetAwaiter().GetResult(); Check(Activations(spending) == 1);
             var received = Listen(new() { Event = RuleEvent.DamageReceived, Where = new() { Target = "self", Actor = "enemy" } }, new()
             {
-                All = [Eq("event_amount", 4), new() { Op = Comparison.Eq, Left = new() { Stat = "hp", Of = "event.target" }, Right = 50 },
-                    new() { Op = Comparison.Eq, Left = new() { Stat = "hp", Of = "event.subject" }, Right = owner.Creature.CurrentHp }]
+                All = [Eq("event_amount", 4), new() { Op = Comparison.Eq, Left = new() { Stat = "hp", Of = "event.actor" }, Right = 50 },
+                    new() { Op = Comparison.Eq, Left = new() { Stat = "hp", Of = "event.target" }, Right = owner.Creature.CurrentHp }]
             });
             received.AfterDamageReceived(choice, owner.Creature, new(owner.Creature, ValueProp.Move) { UnblockedDamage = 4 }, ValueProp.Move, enemy, null).GetAwaiter().GetResult();
             Check(Activations(received) == 1);
@@ -771,7 +793,12 @@ static class Smoke
             exhaust.AfterCardExhausted(choice, sourceCard, true).GetAwaiter().GetResult(); Check(Activations(exhaust) == 1);
             var lightning = ModelDb.Orb<MegaCrit.Sts2.Core.Models.Orbs.LightningOrb>().ToMutable(); lightning.Owner = owner;
             var frost = ModelDb.Orb<MegaCrit.Sts2.Core.Models.Orbs.FrostOrb>().ToMutable(); frost.Owner = owner;
-            var evoke = Listen(new() { Event = RuleEvent.OrbEvoked, Where = new() { Orb = "lightning" } }, Eq("event_target_count", 2));
+            var evoke = Listen(new() { Event = RuleEvent.OrbEvoked, Where = new() { Orb = "lightning" } }, new()
+            {
+                All = [Eq("event_target_count", 2),
+                    new() { Op = Comparison.Eq, Left = total with { Of = "event.target" }, Right = 8 },
+                    new() { Op = Comparison.Eq, Left = total with { Of = "event.targets" }, Right = 11 }]
+            });
             evoke.AfterOrbEvoked(choice, frost, [enemy, second]).GetAwaiter().GetResult();
             evoke.AfterOrbEvoked(choice, lightning, [enemy, second, enemy]).GetAwaiter().GetResult(); Check(Activations(evoke) == 1);
             // Persistence and clone must retain filters and successful-activation quotas independently.
@@ -1466,7 +1493,7 @@ static class Smoke
         GeneratedExecutionContext Execute(Creature? target, bool triggered = false, CardEffect[]? effects = null, int offset = 0)
         {
             var play = new CardPlay { Card = card, Player = owner, Target = target, Resources = new() { EnergySpent = 0, EnergyValue = 0, StarsSpent = 0, StarValue = 0 }, ResultPile = PileType.Discard, IsAutoPlay = false, PlayIndex = 0, PlayCount = 1 };
-            var context = new GeneratedExecutionContext(card, new BlockingPlayerChoiceContext(), play) { Triggered = triggered, EventTarget = target };
+            var context = new GeneratedExecutionContext(card, new BlockingPlayerChoiceContext(), play) { Triggered = triggered, EventTargets = target is null ? [] : [target] };
             GeneratedEffectExecutor.ExecuteGroup(context, effects ?? card.ActiveForm.Immediate, offset).GetAwaiter().GetResult();
             return context;
         }
@@ -1572,6 +1599,12 @@ static class Smoke
             Execute(enemy);
             Check(enemy.IsDead && survivor.CurrentHp == 13 && FatalCapture.Attacks == 2
                 && NativeMechanics.ImpaledArrows(survivor, owner) == 1 && ArrowCmd.GetAvailableArrowCount(owner) == 0);
+            var arrows = new NumberExpression { Stat = "impaled_arrows", Of = "enemy" };
+            Configure([gold with { Amount = arrows }, gold with { Amount = arrows with { Of = "all_enemies" } }], ForgeCardType.Skill);
+            Check(card.TargetType == TargetType.AnyEnemy);
+            owner.Gold = 0;
+            Execute(survivor);
+            Check(owner.Gold == 2);
             Configure([recall], ForgeCardType.Skill); Execute(survivor);
 
             // A surviving target keeps the arrow, so the nested shot and its payoff both skip.

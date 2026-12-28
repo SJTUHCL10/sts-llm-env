@@ -2,7 +2,7 @@ namespace Forge.Core;
 
 public static class MechanicCatalog
 {
-    public const int ProtocolVersion = 10;
+    public const int ProtocolVersion = 11;
     public static readonly string[] Powers = ["strength", "dexterity", "weak", "vulnerable", "frail", "poison", "doom", "focus", "vigor", "thorns", "plating", "intangible", "artifact", "buffer", "aim", "stretch"];
     // Generation policy only: keep the full catalog for existing saved definitions.
     public static readonly string[] OstyPowers = ["strength", "weak", "poison", "doom", "vigor", "intangible", "artifact", "buffer"];
@@ -11,7 +11,7 @@ public static class MechanicCatalog
     public static readonly string[] Melodies = ["wah", "cho", "ki"];
     public static readonly string[] DeclaredTags = ["strike", "defend", "shiv", "minion", ..Melodies];
     public static readonly string[] FilterTags = [..DeclaredTags, "shoot", "osty_attack"];
-    public static readonly string[] Stats = ["hp", "max_hp", "gold", "block", "power", "energy", "stars", "hand_size", "draw_size", "discard_size", "exhaust_size", "orb_count", "orb_capacity", "paid_energy", "paid_stars", "event_amount", "damage_dealt", "event_total_damage", "event_unblocked_damage", "event_paid_energy", "event_paid_stars", "event_target_count", "melody_count", "melody", "arrow_capacity", "arrows_available", "impaled_arrows", "result_count"];
+    public static readonly string[] Stats = ["hp", "max_hp", "gold", "enemy_count", "block", "power", "energy", "stars", "hand_size", "draw_size", "discard_size", "exhaust_size", "orb_count", "orb_capacity", "paid_energy", "paid_stars", "event_amount", "damage_dealt", "event_total_damage", "event_unblocked_damage", "event_paid_energy", "event_paid_stars", "event_target_count", "melody_count", "melody", "arrow_capacity", "arrows_available", "impaled_arrows", "result_count"];
 }
 
 public static class CardValidator
@@ -94,8 +94,8 @@ public static class CardValidator
                 Require(referenceTarget.Pile is null && referenceTarget.Pick is null && referenceTarget.Count is null && referenceTarget.Filter is null && referenceTarget.UpTo is null, "Creature/orb target cannot also select cards.");
             if (cards) ValidateCardTarget(e.Target, triggered, bindings, results);
             else if (orbTarget) Require(e.Target?.Ref is null or "first_orb" or "last_orb" or "all_orbs", "Invalid orb target.");
-            else Require(e.Target is null || e.Target.Ref is "self" or "enemy" or "all_enemies" or "random_enemy" or "osty" or "event.target" or "event.targets" or "event.actor" or "event.source" or "event.subject", "Invalid creature target.");
-            if (e.Kind == EffectKind.Damage) Require(e.Target?.Ref is "enemy" or "all_enemies" or "random_enemy" or "event.target" or "event.targets" or "event.actor" or "event.source" or "event.subject", "Damage needs an enemy/event target.");
+            else Require(e.Target is null || e.Target.Ref is "self" or "enemy" or "all_enemies" or "random_enemy" or "osty" or "event.target" or "event.targets" or "event.actor" or "event.source", "Invalid creature target.");
+            if (e.Kind == EffectKind.Damage) Require(e.Target?.Ref is "enemy" or "all_enemies" or "random_enemy" or "event.target" or "event.targets" or "event.actor" or "event.source", "Damage needs an enemy/event target.");
             if (e.Kind == EffectKind.ShootArrow)
             {
                 Require(!triggered, "shoot_arrow cannot be used in a rule.");
@@ -185,9 +185,10 @@ public static class CardValidator
         if (expression.Value is decimal value) Require((signed || value >= 0) && expression.Of is null && expression.Id is null, "Invalid literal.");
         else if (expression.Stat is { } stat)
         {
-            Require(MechanicCatalog.Stats.Contains(stat) && expression.Of is null or "self" or "target" or "osty" or "event.actor" or "event.source" or "event.subject" or "event.target", "Invalid stat reference.");
+            Require(MechanicCatalog.Stats.Contains(stat) && expression.Of is null or "self" or "target" or "enemy" or "all_enemies" or "osty" or "event.actor" or "event.source" or "event.target" or "event.targets", "Invalid stat reference.");
+            Require(!triggered || expression.Of != "enemy", "Rules cannot read the selected enemy.");
             Require(expression.Of is null || stat is "hp" or "max_hp" or "block" or "power" or "impaled_arrows", "Only creature stats have a subject.");
-            if (stat == "impaled_arrows") Require(expression.Of is "target" or "event.target" or "event.subject", "impaled_arrows needs a target subject.");
+            if (stat == "impaled_arrows") Require(expression.Of is "target" or "enemy" or "all_enemies" or "event.target" or "event.targets", "impaled_arrows needs a target subject.");
             Require(!stat.StartsWith("event_", StringComparison.Ordinal) && expression.Of?.StartsWith("event.", StringComparison.Ordinal) != true || triggered, "Event facts require a rule.");
             Require(stat switch
             {

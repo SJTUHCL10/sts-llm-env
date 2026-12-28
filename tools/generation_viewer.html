@@ -252,7 +252,7 @@
       soul:'灵魂',shiv:'小刀',wound:'伤口',dazed:'晕眩',burn:'灼伤',void:'虚空',slimed:'黏液',fuel:'燃料',debris:'碎屑',minion_strike:'仆从打击',minion_sacrifice:'仆从捐躯',minion_dive:'仆从俯冲',sovereign_blade:'君王之剑',
       lightning:'闪电',frost:'冰霜',dark:'黑暗',plasma:'等离子',glass:'玻璃',random:'随机',hp:'生命',max_hp:'最大生命',gold:'金币',hand_size:'手牌数',draw_size:'抽牌堆牌数',discard_size:'弃牌堆牌数',exhaust_size:'消耗堆牌数',orb_count:'充能球数',orb_capacity:'充能球栏位数',event_amount:'事件数值',damage_dealt:'上次攻击实际伤害',status:'状态',curse:'诅咒',sly:'奇巧',
       aim:'瞄准',stretch:'拉伸',joy:'喜悦',sadness:'悲伤',wah:'哇',cho:'啾',ki:'叽',strike:'打击',defend:'防御',minion:'仆从',osty_attack:'奥斯提攻击',shoot:'发射',
-      arrow_capacity:'箭位数',arrows_available:'可用箭矢数',impaled_arrows:'扎有的己方箭矢数'};
+      enemy_count:'敌人数量',event_target_count:'本次影响的生物数量',arrow_capacity:'箭位数',arrows_available:'可用箭矢数',impaled_arrows:'身上的箭矢数'};
     const textName = id => textNames[id] ?? id;
     const powerUnit = id => ['strength','dexterity','focus','vigor','thorns','plating','aim','stretch'].includes(id) ? '点' : '层';
     const pileText = pile => ({hand:'手牌',draw:'抽牌堆',discard:'弃牌堆',exhaust:'消耗堆'}[pile] ?? pile);
@@ -265,7 +265,12 @@
         if (value.stat === 'melody_count') return '本回合的旋律种数';
         if (value.stat === 'melody') return '本回合'+textName(value.id)+'旋律（有为1，无为0）';
         if (['paid_energy','paid_stars'].includes(value.stat)) return '本次消耗的'+(value.stat === 'paid_energy' ? '能量' : '星')+'数量';
-        return ({osty:'奥斯提的',target:'目标的'}[value.of] ?? '你的')+textName(value.stat === 'power' ? value.id : value.stat)+(value.stat === 'power' ? powerUnit(value.id)+'数' : '');
+        if (['enemy_count','event_target_count'].includes(value.stat)) return textName(value.stat);
+        const subject = value.of === 'target' ? '目标' : targetText(value.of ?? 'self');
+        const sum = ['all_enemies','event.targets'].includes(value.of);
+        if (value.stat === 'impaled_arrows') return subject+'身上的箭矢'+(sum ? '总数' : '数');
+        const attribute = value.stat === 'power' ? textName(value.id)+powerUnit(value.id)+'数' : textName(value.stat);
+        return subject+'的'+attribute+(sum ? '总和' : '');
       }
       const factors = value.add?.length === 2 ? value.add[1]?.mul : null;
       if (factors?.length === 2 && factors.includes(-1)) return numberText({sub:[value.add[0],factors[factors[0] === -1 ? 1 : 0]]},cost);
@@ -284,7 +289,7 @@
         (filter.upgraded == null ? '' : filter.upgraded ? '已升级' : '未升级')+(filter.rarity ? textName(filter.rarity) : '')+pool+(filter.type ? textName(filter.type) : '')+(filter.id ? textName(filter.id) : '');
     }
     function targetText(target,cost={}) {
-      if (typeof target === 'string') return ({self:'你',enemy:'目标敌人',random_enemy:'随机敌人',all_enemies:'所有敌人',osty:'奥斯提',this_card:'本牌','event.card':'该牌','event.target':'事件目标',first_orb:'最前方充能球',last_orb:'最后方充能球',all_orbs:'所有充能球'}[target] ?? '选中的牌');
+      if (typeof target === 'string') return ({self:'你',enemy:'目标敌人',random_enemy:'随机敌人',all_enemies:'所有敌人',osty:'奥斯提',this_card:'本牌','event.card':'该牌','event.target':'事件目标','event.targets':'该事件的所有目标','event.actor':'事件执行者','event.source':'事件来源生物',first_orb:'最前方充能球',last_orb:'最后方充能球',all_orbs:'所有充能球'}[target] ?? '选中的牌');
       if (!target?.pile) return '你';
       return '你的'+pileText(target.pile)+'中的'+({all:'所有',choose:'',random:'随机',first:'最前方',last:'最后方'}[target.pick] ?? '')+
         (target.up_to ? '至多' : '')+(target.pick === 'all' ? '' : numberText(target.count,cost)+'张')+filterText(target.filter)+(target.filter?.id ? '' : '牌');

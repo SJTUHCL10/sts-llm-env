@@ -19,14 +19,19 @@ internal sealed class GeneratedExecutionContext
     internal NeowGeneratedCard Source { get; }
     internal PlayerChoiceContext Choice { get; }
     internal CardPlay? Play { get; }
+    internal Creature? PreviewEnemy { get; init; }
     internal AbstractModel EffectSource { get; init; }
     internal CardModel? EventCard { get; init; }
     internal CardModel? OriginCard { get; init; }
-    internal Creature? EventTarget { get; init; }
+    internal Creature? EventTarget => EventTargets.FirstOrDefault();
     internal Creature? EventActor { get; init; }
     internal Creature? EventSource { get; init; }
-    internal Creature? EventSubject { get; init; }
-    internal Creature[] EventTargets { get; init; } = [];
+    private readonly Creature[] _eventTargets = [];
+    internal Creature[] EventTargets
+    {
+        get => _eventTargets;
+        init => _eventTargets = value.Length > 1 ? value.Distinct().ToArray() : value;
+    }
     internal decimal EventTotalDamage { get; init; }
     internal decimal EventUnblockedDamage { get; init; }
     internal int EventPaidEnergy { get; init; }
@@ -49,16 +54,26 @@ internal sealed class GeneratedExecutionContext
     internal decimal Read(NumberExpression n, Creature? target = null)
     {
         var owner = Source.Owner;
+        decimal CreatureStat(Creature? creature) => n.Stat switch
+        {
+            "hp" => creature?.CurrentHp ?? 0, "max_hp" => creature?.MaxHp ?? 0, "block" => creature?.Block ?? 0,
+            "power" => creature?.Powers.FirstOrDefault(p => p.Id == NativeMechanics.Power(n.Id!).Id)?.Amount ?? 0,
+            "impaled_arrows" => NativeMechanics.ImpaledArrows(creature, owner),
+            _ => throw new FormatException("Unknown creature stat.")
+        };
+        if (n.Of == "all_enemies") return owner.Creature.CombatState?.Enemies.Where(e => e.IsAlive).Sum(CreatureStat) ?? 0;
+        if (n.Of == "event.targets") return EventTargets.Sum(CreatureStat);
         var creature = n.Of switch
         {
+            "enemy" => Play?.Target ?? PreviewEnemy,
             "osty" => owner.Osty, "target" => target ?? EventTarget ?? Play?.Target,
-            "event.target" => EventTarget, "event.actor" => EventActor, "event.source" => EventSource, "event.subject" => EventSubject,
+            "event.target" => EventTarget, "event.actor" => EventActor, "event.source" => EventSource,
             _ => owner.Creature
         };
         return n.Stat switch
         {
-            "hp" => creature?.CurrentHp ?? 0, "max_hp" => creature?.MaxHp ?? 0, "gold" => owner.Gold, "block" => creature?.Block ?? 0,
-            "power" => creature?.Powers.FirstOrDefault(p => p.Id == NativeMechanics.Power(n.Id!).Id)?.Amount ?? 0,
+            "hp" or "max_hp" or "block" or "power" or "impaled_arrows" => CreatureStat(creature),
+            "enemy_count" => owner.Creature.CombatState?.HittableEnemies.Count ?? 0, "gold" => owner.Gold,
             "energy" => owner.PlayerCombatState?.Energy ?? 0, "stars" => owner.PlayerCombatState?.Stars ?? 0,
             "hand_size" => PileType.Hand.GetPile(owner).Cards.Count, "draw_size" => PileType.Draw.GetPile(owner).Cards.Count,
             "discard_size" => PileType.Discard.GetPile(owner).Cards.Count, "exhaust_size" => PileType.Exhaust.GetPile(owner).Cards.Count,
@@ -66,7 +81,6 @@ internal sealed class GeneratedExecutionContext
             "melody_count" => owner.Creature.CombatState is null ? 0 : MelodyCmd.MelodyCount(owner),
             "melody" => owner.Creature.CombatState is not null && MelodyCmd.HasMelody(owner, NativeMechanics.Tag(n.Id!)) ? 1 : 0,
             "arrow_capacity" => owner.PlayerCombatState?.Arrows.Count ?? 0, "arrows_available" => ArrowCmd.GetAvailableArrowCount(owner),
-            "impaled_arrows" => NativeMechanics.ImpaledArrows(creature, owner),
             "result_count" => Results.GetValueOrDefault(n.Id!),
             "paid_energy" => PaidEnergy, "paid_stars" => PaidStars, "event_amount" => EventAmount, "damage_dealt" => DamageDealt,
             "event_total_damage" => EventTotalDamage, "event_unblocked_damage" => EventUnblockedDamage,
@@ -201,10 +215,9 @@ internal static class GeneratedEffectExecutor
             null or "self" => [owner.Creature], "osty" => owner.Osty is { IsAlive: true } osty ? [osty] : [],
             "enemy" => c.Play?.Target is { IsAlive: true, IsHittable: true } enemy ? [enemy] : [],
             "event.target" => c.EventTarget is { IsAlive: true } eventTarget ? [eventTarget] : [],
-            "event.targets" => c.EventTargets.Where(t => t.IsAlive).Distinct().ToArray(),
+            "event.targets" => c.EventTargets.Where(t => t.IsAlive).ToArray(),
             "event.actor" => c.EventActor is { IsAlive: true } eventActor ? [eventActor] : [],
             "event.source" => c.EventSource is { IsAlive: true } eventSource ? [eventSource] : [],
-            "event.subject" => c.EventSubject is { IsAlive: true } eventSubject ? [eventSubject] : [],
             "all_enemies" => enemies, "random_enemy" => enemies.Length > 0 ? [owner.RunState.Rng.CombatTargets.NextItem(enemies)!] : [], _ => []
         };
         if (e.Kind == EffectKind.Damage)

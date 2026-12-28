@@ -25,6 +25,11 @@ const context = vm.createContext({
 });
 vm.runInContext(source.replace(/    refresh\(\);\s*$/, ''),context);
 const run = code => vm.runInContext(code,context);
+assert.equal(run(`numberText({stat:'enemy_count'})`),'敌人数量');
+assert.equal(run(`numberText({stat:'power',id:'poison',of:'all_enemies'})`),'所有敌人的中毒层数总和');
+assert.equal(run(`numberText({stat:'impaled_arrows',of:'enemy'})`),'目标敌人身上的箭矢数');
+assert.equal(run(`numberText({stat:'block',of:'event.targets'})`),'该事件的所有目标的格挡总和');
+assert.equal(run(`targetText('event.actor')`),'事件执行者');
 const walk = node => [node,...node.children.flatMap(walk)];
 assert.match(run(`effectText({kind:'shoot_arrow',target:'enemy',amount:12,on_fatal:[{kind:'shoot_arrow',target:'random_enemy',amount:12}]})`), /向随机敌人发射一支箭矢，造成12点伤害/);
 assert.match(run(`effectText({kind:'transform',target:'selected:chosen',card:{pool:'character',pick:'random',filter:{tag:'shoot'}}})`), /变化为随机的发射牌。/);

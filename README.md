@@ -28,7 +28,7 @@ Pausing AI rewards cancels pending requests and keeps your existing cards. New r
 
 By default, generation starts immediately on entering the run's first combat; later combats start after the first enemy turn ends, with up to two requests per combat and at least 15 seconds between requests. Valid cards enter the current run's candidate pool. When vanilla creates a reward, one available candidate is created alongside the original options and receives native random upgrades and relic effects. If no candidate is ready, the original reward appears immediately. Rewards never wait for the network or change while you are choosing. Late results can appear after later combats.
 
-Protocol v10 uses two complete forms with shared native tags. It supports the Fool's Melodies, Arrows, Aim, Stretch, Joy and Sadness alongside Osty, Orbs, Forge and Shivs. Shots can carry separate effects for shooting and Fatal kills. The LLM combines validated actions, selectors, expressions and event rules. Candidate pools use the current protocol version.
+Protocol v11 uses two complete forms with shared native tags. It supports the Fool's Melodies, Arrows, Aim, Stretch, Joy and Sadness alongside Osty, Orbs, Forge and Shivs. Shots can carry separate effects for shooting and Fatal kills. The LLM combines validated actions, selectors, expressions and event rules. Candidate pools use the current protocol version.
 
 Generated card definitions are stored with the game's native card saves, so loading them does not require another model call. The candidate pool and frozen rewards are stored separately in `data/runs`; retain this directory to restore rewards for an ongoing run. Keep the mod enabled when loading saves containing generated cards.
 
@@ -87,7 +87,7 @@ Most detailed documentation is in Chinese; the architecture guide is in English:
 
 - [Configuration and troubleshooting](docs/CONFIGURATION.md): settings, data directories, and common failure causes.
 - [LLM protocol](docs/LLM_PROTOCOL.md): request context, output, and candidate pool rules.
-- [Card protocol](docs/CARD_PROGRAM.md): v10 forms, tags, actions, targets, and event filters.
+- [Card protocol](docs/CARD_PROGRAM.md): v11 forms, tags, actions, targets, and event filters.
 - [Architecture](docs/ARCHITECTURE.md): module boundaries, threading, saves, and game hooks.
 - [Validation guide](docs/VALIDATION.md): automated checks and in-game acceptance steps.
 

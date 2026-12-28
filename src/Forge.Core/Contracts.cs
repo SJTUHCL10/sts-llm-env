@@ -55,6 +55,7 @@ public sealed record NumberExpression
     public NumberExpression[]? Mul { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NumberExpression[]? Div { get; init; }
+    internal bool UsesEnemy() => Of == "enemy" || (Add ?? Sub ?? Mul ?? Div)?.Any(n => n.UsesEnemy()) == true;
     public static implicit operator NumberExpression(int value) => new() { Value = value };
     public static implicit operator NumberExpression(decimal value) => new() { Value = value };
 }
@@ -111,6 +112,8 @@ public sealed record EffectCondition
     public EffectCondition[]? Any { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EffectCondition? Not { get; init; }
+    internal bool UsesEnemy() => Left?.UsesEnemy() == true || Right?.UsesEnemy() == true
+        || Not?.UsesEnemy() == true || (All ?? Any)?.Any(c => c.UsesEnemy()) == true;
 }
 public sealed record CardFilter
 {
@@ -238,8 +241,10 @@ public sealed record CardEffect
     public EffectCondition? Condition { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Power { get; init; }
+    // Explicit self and the default actor must share the same saved form and candidate fingerprint.
+    private readonly string? _actor;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Actor { get; init; }
+    public string? Actor { get => _actor; init => _actor = value == "self" ? null : value; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardPileName? To { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -310,6 +315,9 @@ public sealed record CardForm
     [JsonIgnore] public ForgeKeyword[] Tags => Keywords ?? [];
     [JsonIgnore] public CardEffect[] ImmediateEffects => CardEffect.Flatten(Immediate).ToArray();
     [JsonIgnore] public CardEffect[] AllEffects => CardEffect.Flatten(Immediate.Concat(Listeners.SelectMany(r => r.Effects))).ToArray();
+    [JsonIgnore] public bool RequiresEnemy => ImmediateEffects.Any(e => e.Target?.Ref == "enemy"
+        || e.Amount?.UsesEnemy() == true || e.Condition?.UsesEnemy() == true || e.Repeat?.UsesEnemy() == true
+        || e.Hits?.UsesEnemy() == true || e.Count?.UsesEnemy() == true || e.Target?.Count?.UsesEnemy() == true);
     [JsonIgnore] public bool Shoots => ImmediateEffects.Any(effect => effect.Kind == EffectKind.ShootArrow);
     [JsonIgnore] public bool AttacksWithOsty => AllEffects.Any(effect => effect.Actor == "osty");
     public bool IsImmediateRoot(int index)
