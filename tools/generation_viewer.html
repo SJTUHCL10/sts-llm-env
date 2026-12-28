@@ -261,6 +261,8 @@
       if (typeof value !== 'object') return String(value);
       if (value.stat) {
         if ((value.stat === 'paid_energy' && cost.energy_x) || (value.stat === 'paid_stars' && cost.stars_x)) return 'X';
+        if (value.stat === 'event_paid_energy') return '该牌消耗的能量';
+        if (value.stat === 'event_paid_stars') return '该牌消耗的星数';
         if (value.stat === 'result_count') return '本次消耗的牌数';
         if (value.stat === 'melody_count') return '本回合的旋律种数';
         if (value.stat === 'melody') return '本回合'+textName(value.id)+'旋律（有为1，无为0）';
@@ -277,7 +279,15 @@
       const terms = value.add ?? value.sub ?? value.mul ?? value.div;
       return Array.isArray(terms) ? '('+terms.map(term => numberText(term,cost)).join(value.add ? ' + ' : value.sub ? ' - ' : value.mul ? ' × ' : ' ÷ ')+')'+(value.div ? '向下取整' : '') : json(value);
     }
+    const paymentUnit = stat => ({event_paid_energy:'能量',event_paid_stars:'星'}[stat]);
+    function requiredPayment(condition) {
+      if (!condition) return;
+      const {op,left,right} = condition;
+      if ((op === 'gt' && right === 0) || (op === 'ge' && right === 1)) return paymentUnit(left?.stat);
+      if ((op === 'lt' && left === 0) || (op === 'le' && left === 1)) return paymentUnit(right?.stat);
+    }
     function conditionText(condition,cost={}) {
+      if (requiredPayment(condition)) return '该牌消耗了'+requiredPayment(condition);
       if (condition.not) return '不满足 '+conditionText(condition.not,cost);
       if (condition.all) return condition.all.map(c => conditionText(c,cost)).join('且');
       if (condition.any) return condition.any.map(c => conditionText(c,cost)).join('或');
@@ -289,13 +299,13 @@
         (filter.upgraded == null ? '' : filter.upgraded ? '已升级' : '未升级')+(filter.rarity ? textName(filter.rarity) : '')+pool+(filter.type ? textName(filter.type) : '')+(filter.id ? textName(filter.id) : '');
     }
     function targetText(target,cost={}) {
-      if (typeof target === 'string') return ({self:'你',enemy:'目标敌人',random_enemy:'随机敌人',all_enemies:'所有敌人',osty:'奥斯提',this_card:'本牌','event.card':'该牌','event.target':'事件目标','event.targets':'该事件的所有目标','event.actor':'事件执行者','event.source':'事件来源生物',first_orb:'最前方充能球',last_orb:'最后方充能球',all_orbs:'所有充能球'}[target] ?? '选中的牌');
+      if (typeof target === 'string') return ({self:'你',enemy:'目标敌人',random_enemy:'随机敌人',all_enemies:'所有敌人',osty:'奥斯提',this_card:'本牌','event.card':'该牌','event.target':'事件目标','event.targets':'该事件的所有目标','event.actor':'事件执行者','event.source':'事件来源生物',first_orb:'你最右侧的充能球',last_orb:'你最左侧的充能球',all_orbs:'所有充能球'}[target] ?? '选中的牌');
       if (!target?.pile) return '你';
       return '你的'+pileText(target.pile)+'中的'+({all:'所有',choose:'',random:'随机',first:'最前方',last:'最后方'}[target.pick] ?? '')+
         (target.up_to ? '至多' : '')+(target.pick === 'all' ? '' : numberText(target.count,cost)+'张')+filterText(target.filter)+(target.filter?.id ? '' : '牌');
     }
     function effectText(effect,cost={}) {
-      const n = numberText(effect.amount,cost), target = targetText(effect.target,cost), self = effect.target == null || effect.target === 'self';
+      const n = numberText(effect.amount,cost), target = targetText(effect.target ?? (['evoke','orb_passive'].includes(effect.kind) ? 'first_orb' : null),cost), self = effect.target == null || effect.target === 'self';
       const card = effect.card ?? {};
       let source = card.id ? textName(card.id) : filterText(card.filter,card.pool === 'colorless' ? '无色' : '本角色');
       if (card.pool) source += '牌';
@@ -342,6 +352,13 @@
         default: text = '未知效果：'+json(effect);
       }
       const factors = effect.amount?.mul;
+      if (effect.kind === 'gain_energy' && effect.amount?.stat === 'event_paid_energy') text = '返还其消耗的能量。';
+      if (effect.kind === 'gain_stars' && effect.amount?.stat === 'event_paid_stars') text = '返还其消耗的星。';
+      if (effect.kind === 'block' && paymentUnit(effect.amount?.stat)) text = (self ? '' : target)+'获得与'+n+'等量的格挡。';
+      if (effect.kind === 'block' && self && factors?.length === 2) {
+        const unit = paymentUnit(factors.find(f => f?.stat)?.stat), amount = factors.find(f => typeof f === 'number');
+        if (unit && amount > 0) text = '该牌每消耗1点'+unit+'，获得'+amount+'点格挡。';
+      }
       if (effect.kind === 'apply_power' && factors?.length === 2 && factors.includes(-1)) {
         const stat = factors[factors[0] === -1 ? 1 : 0];
         if (stat?.stat === 'power' && stat.id === effect.power && (stat.of === 'target' || ((stat.of == null || stat.of === 'self') && self) || (stat.of === 'osty' && effect.target === 'osty'))) text = '移除'+target+'的所有'+textName(effect.power)+'。';
@@ -369,8 +386,12 @@
         const o = trigger.occurrence, scope = o.within === 'combat' ? '本场战斗' : '每回合';
         when = o.every != null ? scope+'，每'+verb+o.every+'张'+card+'时' : scope+(o.first != null ? o.first === 1 ? '首次' : '前'+o.first+'次' : '第'+o.nth+'次')+verb+'一张'+card+'时';
       }
-      const quota = trigger.limit ? '（'+(trigger.limit.within === 'combat' ? '本场战斗' : '每回合')+'最多生效'+trigger.limit.count+'次）' : '';
-      return lifetime+when+quota+'，'+(rule.condition ? '若'+conditionText(rule.condition,cost)+'，' : '')+effectsText(rule.effects ?? [],cost).map(text => text.replace(/。+$/,'')).join('，')+'。';
+      const payment = event === 'card_played' && !trigger.occurrence && !trigger.where && requiredPayment(rule.condition);
+      const first = payment && life === 'combat' && trigger.limit?.count === 1 && (trigger.limit.within ?? 'turn') === 'turn';
+      if (payment) when = (first ? '每回合首次打出' : '每当你打出一张')+'消耗'+payment+'的'+card+'时';
+      else if (event === 'card_played' && !trigger.occurrence && rule.effects?.some(e => readsStat(e.amount,'event_paid_energy') || readsStat(e.amount,'event_paid_stars'))) when += '时';
+      const quota = !first && trigger.limit ? '（'+(trigger.limit.within === 'combat' ? '本场战斗' : '每回合')+'最多生效'+trigger.limit.count+'次）' : '';
+      return lifetime+when+quota+'，'+(!payment && rule.condition ? '若'+conditionText(rule.condition,cost)+'，' : '')+effectsText(rule.effects ?? [],cost).map(text => text.replace(/。+$/,'')).join('，')+'。';
     }
     function readsStat(value,stat) {
       if (!value || typeof value !== 'object') return false;

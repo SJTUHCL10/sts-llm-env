@@ -678,8 +678,90 @@ static class Smoke
             CheckAnySelectionContracts(owner, combat);
             CheckQuantityAndDecimalContracts(owner, other, combat);
             CheckMelodyContracts(owner, combat);
+            CheckOrbReservations(card, owner, other);
         }
         finally { CombatManager.Instance.History.Clear(); turnField.SetValue(CombatManager.Instance, previous); guard.UnpatchAll(guard.Id); }
+    }
+    private static TaskCompletionSource<IEnumerable<Creature>>? _pendingEvoke;
+    private static bool EmptyEvoke(ref Task<IEnumerable<Creature>> __result)
+    {
+        __result = _pendingEvoke?.Task ?? Task.FromResult<IEnumerable<Creature>>([]);
+        return false;
+    }
+    private static void CheckOrbReservations(NeowGeneratedCard card, Player owner, Player other)
+    {
+        var guard = new Harmony("neowscompany.tests.orb-reservations");
+        var queue = owner.PlayerCombatState!.OrbQueue;
+        var choice = new BlockingPlayerChoiceContext();
+        var powers = new List<GeneratedEffectPower>();
+        CardEffect channel = new() { Kind = EffectKind.Channel, Orb = "frost", Amount = 1 };
+        void Listen(CardEffect[] effects, bool conditional = false)
+        {
+            var form = new CardForm { Cost = new(), Rules = [new() {
+                Trigger = new() { Event = RuleEvent.OrbEvoked },
+                Condition = conditional ? new() { Op = Comparison.Lt, Left = new() { Stat = "orb_count" }, Right = new() { Stat = "orb_capacity" } } : null,
+                Effects = effects }] };
+            card.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "回涌", Type = ForgeCardType.Power, Rarity = ForgeRarity.Uncommon, Forms = [form, form] });
+            var power = (GeneratedEffectPower)ModelDb.Power<GeneratedEffectPower>().ToMutable();
+            power.Configure(card);
+            power.ApplyInternal(owner.Creature, 1, silent: true);
+            powers.Add(power);
+        }
+        void Reset()
+        {
+            foreach (var power in powers) owner.Creature.RemovePowerInternal(power);
+            powers.Clear();
+            queue.Clear();
+        }
+        void Fill()
+        {
+            queue.AddCapacity(1);
+            NativeMechanics.Channel(choice, owner, "plasma").GetAwaiter().GetResult();
+            Check(queue.Orbs.Count == 1);
+        }
+        try
+        {
+            guard.CreateClassProcessor(typeof(OrbReservations)).Patch();
+            guard.CreateClassProcessor(typeof(OrbReservations.NestedChannel)).Patch();
+            guard.CreateClassProcessor(typeof(OrbReservations.SlotLoss)).Patch();
+            guard.Patch(AccessTools.PropertyGetter(typeof(CombatManager), nameof(CombatManager.IsOverOrEnding)), prefix: new HarmonyMethod(typeof(Smoke), nameof(SelectionCombatOpen)));
+            guard.Patch(AccessTools.Method(queue.GetType(), "SmallWait"), prefix: new HarmonyMethod(typeof(Smoke), nameof(SkipCommandWait)));
+            guard.Patch(AccessTools.Method(typeof(OrbModel), nameof(OrbModel.PlayChannelSfx)), prefix: new HarmonyMethod(typeof(Smoke), nameof(SkipSound)));
+            guard.Patch(AccessTools.Method(typeof(MegaCrit.Sts2.Core.Models.Orbs.PlasmaOrb), nameof(OrbModel.Evoke)), prefix: new HarmonyMethod(typeof(Smoke), nameof(EmptyEvoke)));
+            Fill();
+            Listen([channel with { Orb = "random" }], conditional: true);
+            NativeMechanics.Channel(choice, owner, "plasma").GetAwaiter().GetResult();
+            Check(queue.Orbs.Single() is MegaCrit.Sts2.Core.Models.Orbs.PlasmaOrb);
+            Check(Wire.Decode<GeneratedPowerSnapshot>(powers[0].RuntimePayload).State.Activations[0] == 0);
+            OrbCmd.EvokeNext(choice, owner).GetAwaiter().GetResult();
+            Check(queue.Orbs.Count == 1 && Wire.Decode<GeneratedPowerSnapshot>(powers[0].RuntimePayload).State.Activations[0] == 1);
+            Reset();
+            Fill();
+            Listen([channel with { Amount = 3 }, new() { Kind = EffectKind.OrbSlots, Amount = -1 }]);
+            Listen([new() { Kind = EffectKind.OrbSlots, Amount = 1 }, channel with { Amount = 3 }]);
+            NativeMechanics.Channel(choice, owner, "plasma").GetAwaiter().GetResult();
+            Check(queue.Orbs is [MegaCrit.Sts2.Core.Models.Orbs.FrostOrb, MegaCrit.Sts2.Core.Models.Orbs.PlasmaOrb]);
+            Check(OrbReservations.CanChannel(queue) && OrbReservations.CanChannel(other.PlayerCombatState!.OrbQueue));
+            Reset();
+            Fill();
+            Listen([channel]);
+            _pendingEvoke = new();
+            var interrupted = NativeMechanics.Channel(new BlockingPlayerChoiceContext(), owner, "plasma");
+            Check(!interrupted.IsCompleted && queue.Orbs.Count == 0 && OrbReservations.Occupied(queue) == 1);
+            Check(!OrbReservations.CanChannel(queue) && OrbReservations.CanChannel(other.PlayerCombatState!.OrbQueue));
+            // A native play inside a delayed eviction cannot steal or delete the pending slot.
+            OrbCmd.Channel<MegaCrit.Sts2.Core.Models.Orbs.FrostOrb>(choice, owner).GetAwaiter().GetResult();
+            OrbCmd.RemoveSlots(owner, 1);
+            Check(queue.Orbs.Count == 0 && queue.Capacity == 1);
+            _pendingEvoke.SetCanceled();
+            try { interrupted.GetAwaiter().GetResult(); throw new Exception("Canceled evoke completed successfully."); }
+            catch (OperationCanceledException) { }
+            Check(OrbReservations.CanChannel(queue) && OrbReservations.Occupied(queue) == 0);
+            NativeMechanics.Channel(choice, owner, "frost").GetAwaiter().GetResult();
+            Check(queue.Orbs.Single() is MegaCrit.Sts2.Core.Models.Orbs.FrostOrb);
+            Console.WriteLine("PASS forced evictions reserve space across native and generated channels, slot changes and explicit evokes");
+        }
+        finally { _pendingEvoke = null; Reset(); guard.UnpatchAll(guard.Id); }
     }
     private static void CheckExtendedEventContracts(NeowGeneratedCard card, Player owner, CombatState combat)
     {

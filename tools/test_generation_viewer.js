@@ -30,6 +30,10 @@ assert.equal(run(`numberText({stat:'power',id:'poison',of:'all_enemies'})`),'所
 assert.equal(run(`numberText({stat:'impaled_arrows',of:'enemy'})`),'目标敌人身上的箭矢数');
 assert.equal(run(`numberText({stat:'block',of:'event.targets'})`),'该事件的所有目标的格挡总和');
 assert.equal(run(`targetText('event.actor')`),'事件执行者');
+assert.equal(run(`effectText({kind:'evoke'})`),'激发你最右侧的充能球。');
+assert.equal(run(`effectText({kind:'orb_passive',target:'last_orb'})`),'触发你最左侧的充能球的被动效果。');
+assert.equal(run(`ruleText({trigger:{event:'card_played',limit:{count:1}},condition:{op:'gt',left:{stat:'event_paid_energy'},right:0},effects:[{kind:'gain_energy',amount:{stat:'event_paid_energy'}}]},'power')`),'每回合首次打出消耗能量的牌时，返还其消耗的能量。');
+assert.equal(run(`effectText({kind:'block',amount:{mul:[3,{stat:'event_paid_stars'}]}})`),'该牌每消耗1点星，获得3点格挡。');
 const walk = node => [node,...node.children.flatMap(walk)];
 assert.match(run(`effectText({kind:'shoot_arrow',target:'enemy',amount:12,on_fatal:[{kind:'shoot_arrow',target:'random_enemy',amount:12}]})`), /向随机敌人发射一支箭矢，造成12点伤害/);
 assert.match(run(`effectText({kind:'transform',target:'selected:chosen',card:{pool:'character',pick:'random',filter:{tag:'shoot'}}})`), /变化为随机的发射牌。/);

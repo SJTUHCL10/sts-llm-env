@@ -77,7 +77,7 @@ internal sealed class GeneratedExecutionContext
             "energy" => owner.PlayerCombatState?.Energy ?? 0, "stars" => owner.PlayerCombatState?.Stars ?? 0,
             "hand_size" => PileType.Hand.GetPile(owner).Cards.Count, "draw_size" => PileType.Draw.GetPile(owner).Cards.Count,
             "discard_size" => PileType.Discard.GetPile(owner).Cards.Count, "exhaust_size" => PileType.Exhaust.GetPile(owner).Cards.Count,
-            "orb_count" => owner.PlayerCombatState?.OrbQueue.Orbs.Count ?? 0, "orb_capacity" => owner.PlayerCombatState?.OrbQueue.Capacity ?? 0,
+            "orb_count" => owner.PlayerCombatState is { } state ? OrbReservations.Occupied(state.OrbQueue) : 0, "orb_capacity" => owner.PlayerCombatState?.OrbQueue.Capacity ?? 0,
             "melody_count" => owner.Creature.CombatState is null ? 0 : MelodyCmd.MelodyCount(owner),
             "melody" => owner.Creature.CombatState is not null && MelodyCmd.HasMelody(owner, NativeMechanics.Tag(n.Id!)) ? 1 : 0,
             "arrow_capacity" => owner.PlayerCombatState?.Arrows.Count ?? 0, "arrows_available" => ArrowCmd.GetAvailableArrowCount(owner),
@@ -250,7 +250,12 @@ internal static class GeneratedEffectExecutor
                 case EffectKind.Summon: await OstyCmd.Summon(c.Choice, owner, amount, source); break;
                 case EffectKind.Forge: await ForgeCmd.Forge(EffectRules.Count(amount), owner, c.EffectSource); break;
                 case EffectKind.Channel:
-                    for (int n = 0, count = EffectRules.Count(amount); n < count; n++) { Step(); await NativeMechanics.Channel(c.Choice, owner, e.Orb!); }
+                    for (int n = 0, count = EffectRules.Count(amount); n < count; n++) {
+                        // Check each orb before selecting a random type or spending resolution budget.
+                        if (owner.PlayerCombatState is not { } state || !OrbReservations.CanChannel(state.OrbQueue)) break;
+                        Step();
+                        await NativeMechanics.Channel(c.Choice, owner, e.Orb!);
+                    }
                     break;
                 case EffectKind.OrbSlots: if (amount >= 0) await OrbCmd.AddSlots(owner, EffectRules.Integer(amount)); else OrbCmd.RemoveSlots(owner, -EffectRules.Integer(amount)); break;
                 case EffectKind.GainArrowSlots:

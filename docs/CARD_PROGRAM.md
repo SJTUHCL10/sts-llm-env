@@ -167,6 +167,8 @@ v6 直接替换旧 div 语义，旧候选池不迁移；读取已有卡牌时也
 ]
 ```
 
+满槽生成充能球会先激发最右侧的球。此时为即将入列的球预留一个栏位，`orb_count` 计入该球。激发期间的嵌套生成和减少栏位只能使用额外空位，超出部分跳过。主动激发不预留栏位，仍可通过规则补球。
+
 玩家数值：gold/energy/stars/hand_size/draw_size/discard_size/exhaust_size/orb_count/orb_capacity。上下文数值：paid_energy/paid_stars（安装规则那次打出的实付资源快照）、event_amount、damage_dealt（最近一个伤害动作的 TotalDamage）。v8 新增 event_total_damage/event_unblocked_damage（逐段伤害事件）、event_paid_energy/event_paid_stars（card_played 的触发出牌实付资源）、event_target_count（本次事件去重后的目标数，包括随后已死亡的目标）。状态在动作执行时读取。
 
 条件为比较 `eq/ne/gt/ge/lt/le`，或 all/any/not。条件满足后执行动作；数值不存在的事件载荷为零，不存在的卡牌/目标不产生操作。目标相关条件按每个目标评估。

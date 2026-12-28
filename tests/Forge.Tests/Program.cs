@@ -522,6 +522,41 @@ await Test("next-turn and finite lifetimes expire even when conditions fail", ()
     Check(EffectTriggerRuntime.IsExpired(state));
     state.Activations[0] = -1; return Reject(() => EffectTriggerRuntime.Validate(form, state));
 });
+await Test("payment text distinguishes paid plays, refunds, multipliers and action-only conditions", () =>
+{
+    var energy = new NumberExpression { Stat = "event_paid_energy" };
+    var stars = new NumberExpression { Stat = "event_paid_stars" };
+    Check(CardText.Number(energy, true) == "该牌消耗的能量" && CardText.Number(stars, true) == "该牌消耗的星数");
+    var rule = new CardRule { Trigger = new() { Event = RuleEvent.CardPlayed, Limit = new() { Count = 1 } },
+        Condition = new() { Op = Comparison.Gt, Left = energy, Right = 0 },
+        Effects = [new() { Kind = EffectKind.GainEnergy, Amount = energy }] };
+    string Text(CardRule r) => CardText.RenderRule(r, true, combatIsImplicit: true, resource: (kind, n) => n + "ICON");
+    Check(Text(rule) == "每回合首次打出消耗能量的牌时，返还其消耗的能量。");
+    Check(Text(rule with { Trigger = rule.Trigger with { Limit = null }, Condition = rule.Condition with { Left = stars },
+        Effects = [new() { Kind = EffectKind.Draw, Amount = 1 }] }) == "每当你打出一张消耗星的牌时，抽1张牌。");
+    var block = new CardEffect { Kind = EffectKind.Block, Amount = new() { Mul = [energy, 3] } };
+    Check(Text(rule with { Trigger = rule.Trigger with { Limit = null }, Condition = null, Effects = [block] })
+        == "每当你打出一张牌时，该牌每消耗1点能量，获得3点格挡。");
+    Check(CardText.RenderEffect(block with { Amount = new() { Mul = [2, stars] } }, true) == "该牌每消耗1点星，获得2点格挡。");
+    Check(CardText.RenderEffect(block with { Amount = stars }, true) == "获得与该牌消耗的星数等量的格挡。");
+    Check(CardText.RenderEffect(block, true, "(该牌消耗的能量 × [green]3[/green])").Contains("获得[green]3[/green]点格挡"));
+    Check(Text(rule with { Condition = null, Effects = [rule.Effects[0] with { Condition = rule.Condition }] }).Contains("每回合最多生效1次），若该牌消耗了能量"));
+    Check(Text(rule with { Condition = rule.Condition with { Right = 1 } }).Contains("该牌消耗的能量 > 1"));
+    Check(Text(rule with { Trigger = rule.Trigger with { Where = new() { LastInSeries = true }, Filter = new() { Type = "attack" } } })
+        .Contains("消耗能量的攻击牌时（仅限连打的最后一次）"));
+    Check(Text(rule with { Trigger = rule.Trigger with { Occurrence = new() { Nth = 2 } } }).Contains("第2次打出一张牌时"));
+    Check(CardText.RenderEffect(new() { Kind = EffectKind.GainEnergy, Amount = new() { Stat = "paid_energy" } }, true).Contains("本次消耗"));
+    return Task.CompletedTask;
+});
+await Test("orb text uses board positions and defaults to the rightmost orb", () =>
+{
+    var evoke = new CardEffect { Kind = EffectKind.Evoke };
+    Check(CardText.RenderEffect(evoke, true) == "激发你最右侧的充能球。");
+    Check(CardText.RenderEffect(evoke with { Target = "first_orb" }, false) == "Evoke your rightmost orb.");
+    Check(CardText.RenderEffect(new() { Kind = EffectKind.OrbPassive, Target = "last_orb" }, true) == "触发你最左侧的充能球的被动效果。");
+    Check(CardText.Target("all_orbs", true) == "所有充能球");
+    return Task.CompletedTask;
+});
 await Test("symbolic damage and block use equal amounts while numeric previews retain units", () =>
 {
     var hp = new NumberExpression { Stat = "hp", Of = "osty" };

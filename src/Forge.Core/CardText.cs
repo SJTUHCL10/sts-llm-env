@@ -17,7 +17,7 @@ public static class CardText
         ["hp"]="当前生命值", ["max_hp"]="最大生命值", ["gold"]="金币", ["block"]="格挡", ["energy"]="能量", ["stars"]="星", ["hand_size"]="手牌数", ["draw_size"]="抽牌堆牌数", ["discard_size"]="弃牌堆牌数", ["exhaust_size"]="消耗堆牌数", ["orb_count"]="充能球数", ["orb_capacity"]="充能球栏位数", ["paid_energy"]="本次消耗能量", ["paid_stars"]="本次消耗星", ["event_amount"]="本次事件数值", ["damage_dealt"]="攻击造成的伤害",
         ["attack"]="攻击", ["skill"]="技能", ["power"]="能力", ["status"]="状态", ["curse"]="诅咒",
         ["exhaust"]="消耗", ["ethereal"]="虚无", ["retain"]="保留", ["innate"]="固有", ["sly"]="奇巧",
-        ["event_total_damage"]="本次伤害（含被格挡部分）", ["event_unblocked_damage"]="本次未被格挡的伤害", ["event_paid_energy"]="打出该牌实际花费的能量", ["event_paid_stars"]="打出该牌实际花费的星", ["event_target_count"]="本次影响的生物数量"
+        ["event_total_damage"]="本次伤害（含被格挡部分）", ["event_unblocked_damage"]="本次未被格挡的伤害", ["event_paid_energy"]="该牌消耗的能量", ["event_paid_stars"]="该牌消耗的星数", ["event_target_count"]="本次影响的生物数量"
     };
     public static string Name(string id, bool chinese) => chinese ? Names.GetValueOrDefault(id, id) : id.Replace('_', ' ');
     public static string Title(CardDefinition card, bool chinese)
@@ -53,6 +53,8 @@ public static class CardText
             }
             if (stat == "melody_count") return chinese ? "持有的旋律种数" : "the number of different Melodies you have";
             if (stat is "event_amount" or "damage_dealt") return chinese ? Name(stat, true) : stat == "event_amount" ? "the event amount" : "the damage dealt by the last attack";
+            if (!chinese && stat is ("event_paid_energy" or "event_paid_stars"))
+                return stat == "event_paid_energy" ? "the Energy spent to play that card" : "the Stars spent to play that card";
             if (stat.StartsWith("event_", StringComparison.Ordinal)) return chinese ? Name(stat, true) : "the " + Name(stat, false);
             if (stat is "paid_energy" or "paid_stars")
                 return (chinese ? "本次消耗的" : "the amount of ") + (resource?.Invoke(stat == "paid_energy" ? "energy" : "stars", "1") ?? Name(stat == "paid_energy" ? "energy" : "stars", chinese)) + (chinese ? "数量" : " spent");
@@ -102,10 +104,21 @@ public static class CardText
     }
     private static string CountNumber(NumberExpression? number, bool chinese, int fallback = 1, Func<string, string, string>? resource = null, CardCost? cost = null)
         => number?.Value is decimal value ? EffectRules.Count(value).ToString(System.Globalization.CultureInfo.InvariantCulture) : Number(number, chinese, fallback, resource, cost);
+    private static string? RequiredPayment(EffectCondition? condition)
+    {
+        var stat = condition switch
+        {
+            { Op: Comparison.Gt, Right.Value: 0 } or { Op: Comparison.Ge, Right.Value: 1 } => condition.Left?.Stat,
+            { Op: Comparison.Lt, Left.Value: 0 } or { Op: Comparison.Le, Left.Value: 1 } => condition.Right?.Stat,
+            _ => null
+        };
+        return stat switch { "event_paid_energy" => "能量", "event_paid_stars" => "星", _ => null };
+    }
     public static string Condition(EffectCondition? condition, bool chinese, Func<string, string, string>? resource = null, CardCost? cost = null,
         EffectCondition? upgradeBaseline = null, bool highlightUpgrade = false)
     {
         if (condition is null) return "";
+        if (chinese && RequiredPayment(condition) is { } payment) return "该牌消耗了" + payment;
         if (condition.Not is { } not) return (chinese ? "不满足 " : "not ") + Condition(not, chinese, resource, cost, upgradeBaseline?.Not, highlightUpgrade);
         if (condition.All is { } all) return string.Join(chinese ? "且" : " and ", all.Select((c, i) => Condition(c, chinese, resource, cost, upgradeBaseline?.All?.ElementAtOrDefault(i), highlightUpgrade)));
         if (condition.Any is { } any) return string.Join(chinese ? "或" : " or ", any.Select((c, i) => Condition(c, chinese, resource, cost, upgradeBaseline?.Any?.ElementAtOrDefault(i), highlightUpgrade)));
@@ -123,7 +136,7 @@ public static class CardText
     {
         if (target?.Ref is { } reference) return reference switch
         {
-            "self" => chinese ? "你" : "you", "enemy" => chinese ? "目标敌人" : "the enemy", "random_enemy" => chinese ? "随机敌人" : "a random enemy", "all_enemies" => chinese ? "所有敌人" : "ALL enemies", "osty" => chinese ? "奥斯提" : "Osty", "this_card" => chinese ? "本牌" : "this card", "event.card" => chinese ? "该牌" : "that card", "event.target" => chinese ? "事件目标" : "the event target", "event.targets" => chinese ? "该事件的所有目标" : "all event targets", "event.actor" => chinese ? "事件执行者" : "the event actor", "event.source" => chinese ? "事件来源生物" : "the event source creature", "first_orb" => chinese ? "最前方充能球" : "the first orb", "last_orb" => chinese ? "最后方充能球" : "the last orb", "all_orbs" => chinese ? "所有充能球" : "all orbs", _ => chinese ? "选中的牌" : "the selected cards"
+            "self" => chinese ? "你" : "you", "enemy" => chinese ? "目标敌人" : "the enemy", "random_enemy" => chinese ? "随机敌人" : "a random enemy", "all_enemies" => chinese ? "所有敌人" : "ALL enemies", "osty" => chinese ? "奥斯提" : "Osty", "this_card" => chinese ? "本牌" : "this card", "event.card" => chinese ? "该牌" : "that card", "event.target" => chinese ? "事件目标" : "the event target", "event.targets" => chinese ? "该事件的所有目标" : "all event targets", "event.actor" => chinese ? "事件执行者" : "the event actor", "event.source" => chinese ? "事件来源生物" : "the event source creature", "first_orb" => chinese ? "你最右侧的充能球" : "your rightmost orb", "last_orb" => chinese ? "你最左侧的充能球" : "your leftmost orb", "all_orbs" => chinese ? "所有充能球" : "all orbs", _ => chinese ? "选中的牌" : "the selected cards"
         };
         if (target?.Pile is not { } pile) return chinese ? "你" : "you";
         string zone = Pile(pile, chinese);
@@ -233,6 +246,16 @@ public static class CardText
         if (rule.Trigger.Event is >= RuleEvent.CardPlayed and <= RuleEvent.CardGenerated)
             when = (chinese ? "每当" + actor : "Whenever " + actor + " ") + (chinese ? when : EventVerb(when, actor))
                 + (chinese ? "一张" : " a ") + card;
+        // Only a rule-level check gates activation. An action condition can still consume the quota.
+        string? payment = chinese && rule.Trigger.Event == RuleEvent.CardPlayed && rule.Trigger.Occurrence is null
+            ? RequiredPayment(rule.Condition) : null;
+        bool firstPaidPlay = payment is not null && rule.Trigger.Limit is { Within: CounterScope.Turn, Count: 1 }
+            && rule.Lifetime == LifetimeKind.Combat && actor == "你";
+        if (payment is not null)
+            when = (firstPaidPlay ? "每回合首次打出" : $"每当{actor}打出一张") + $"消耗{payment}的{card}时";
+        else if (chinese && rule.Trigger.Event == RuleEvent.CardPlayed && rule.Trigger.Occurrence is null
+            && rule.Effects.Any(e => ReadsStat(e.Amount, "event_paid_energy") || ReadsStat(e.Amount, "event_paid_stars")))
+            when += "时";
         var restrictions = EventRestrictions(rule.Trigger, chinese).ToList();
         if (!RuleEvents.IsCardEvent(rule.Trigger.Event) && rule.Trigger.Filter is not null)
             restrictions.Add(chinese ? "由一张" + card + "引发" : "caused by a " + card);
@@ -252,8 +275,8 @@ public static class CardText
                 : scope + (o.First is int first ? first == 1 ? "首次" : $"前{first}次" : $"第{o.Nth}次") + verb + "一张" + card + "时"
                 : scope + (o.First is int firstEnglish ? $"the first {firstEnglish} times you " : o.Nth is int nth ? $"the {nth}th time you " : $"{(scope.Length == 0 ? "Every" : "every")} {o.Every} times you ") + verb + " a " + card;
         }
-        string quota = rule.Trigger.Limit is { } quotaLimit ? chinese ? $"（{(quotaLimit.Within == CounterScope.Turn ? "每回合" : "本场战斗")}最多生效{limit?.Invoke(quotaLimit.Count) ?? quotaLimit.Count.ToString()}次）" : $" (at most {limit?.Invoke(quotaLimit.Count) ?? quotaLimit.Count.ToString()} activations per {quotaLimit.Within.ToString().ToLowerInvariant()})" : "";
-        string condition = rule.Condition is null ? "" : (chinese ? "若" : "if ") + (conditionText?.Invoke(rule.Condition) ?? Condition(rule.Condition, chinese, resource, cost)) + (chinese ? "，" : ": ");
+        string quota = !firstPaidPlay && rule.Trigger.Limit is { } quotaLimit ? chinese ? $"（{(quotaLimit.Within == CounterScope.Turn ? "每回合" : "本场战斗")}最多生效{limit?.Invoke(quotaLimit.Count) ?? quotaLimit.Count.ToString()}次）" : $" (at most {limit?.Invoke(quotaLimit.Count) ?? quotaLimit.Count.ToString()} activations per {quotaLimit.Within.ToString().ToLowerInvariant()})" : "";
+        string condition = rule.Condition is null || payment is not null ? "" : (chinese ? "若" : "if ") + (conditionText?.Invoke(rule.Condition) ?? Condition(rule.Condition, chinese, resource, cost)) + (chinese ? "，" : ": ");
         var effects = RenderEffects(rule.Effects, chinese, render ?? (e => RenderEffect(e, chinese, resource: resource, cost: cost, conditionText: conditionText)), resource, cost, conditionText);
         string text = life + when + quota + (chinese ? "，" : ", ") + condition
             + (chinese ? string.Join(rule.Effects.Any(e => e.Repeat is not null) ? "。" : "，", effects.Select(t => t.TrimEnd('。'))) + "。" : string.Join(" ", effects));
@@ -418,7 +441,8 @@ public static class CardText
         if (e.Kind == EffectKind.Draw && decimal.TryParse(n, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out decimal draws))
             n = decimal.Ceiling(Math.Max(0, draws)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         string quantity = ChineseQuantity(n);
-        string target = Target(e.Target, chinese, resource, cost, (value, fallback) => Quantity("target_count", value, fallback));
+        var actionTarget = e.Target ?? (e.Kind is EffectKind.Evoke or EffectKind.OrbPassive ? (EffectTarget)"first_orb" : null);
+        string target = Target(actionTarget, chinese, resource, cost, (value, fallback) => Quantity("target_count", value, fallback));
         string source = e.Card?.Id is { } id ? Name(id, chinese) : Filter(e.Card?.Filter, chinese, resource,
             e.Card?.Pool == "colorless" ? chinese ? "无色" : "Colorless " : chinese ? "本角色" : "character ");
         if (e.Card?.Pool is not null) source += chinese ? "牌" : "cards";
@@ -433,6 +457,12 @@ public static class CardText
         string destination = e.To is { } to ? (chinese ? "你的" : "your ") + Pile(to, chinese) + (to == CardPileName.Draw ? e.Position switch { "bottom" => chinese ? "底部" : " bottom", "random" => chinese ? "随机位置" : " randomly", _ => chinese ? "顶部" : " top" } : "") : "";
         string text = chinese ? e.Kind switch
         {
+            EffectKind.GainEnergy when e.Amount?.Stat == "event_paid_energy" && n == Name("event_paid_energy", true) => "返还其消耗的能量。",
+            EffectKind.GainStars when e.Amount?.Stat == "event_paid_stars" && n == Name("event_paid_stars", true) => "返还其消耗的星。",
+            EffectKind.Block when e.Amount?.Stat is "event_paid_energy" or "event_paid_stars" && n == Name(e.Amount.Stat, true)
+                => $"{(e.Target?.Ref is null or "self" ? "" : target)}获得与{n}等量的格挡。",
+            EffectKind.Block when e.Amount?.Mul is { Length: 2 } paymentFactors && e.Target?.Ref is null or "self"
+                && PaymentScale(paymentFactors, n) is { } scaled => scaled,
             EffectKind.GainMaxHp => $"{(e.Target?.Ref is null or "self" ? "" : target)}增加{quantity}最大生命。",
             EffectKind.LoseMaxHp => $"{(e.Target?.Ref is null or "self" ? "" : target)}减少{quantity}最大生命。",
             EffectKind.GainGold => $"获得{ChineseQuantity(n, "枚")}金币。",
@@ -502,8 +532,23 @@ public static class CardText
         }
         return text;
     }
+    private static string? PaymentScale(NumberExpression[] factors, string rendered)
+    {
+        int i = factors[0].Value is null ? 0 : 1;
+        if (factors[i].Stat is not ("event_paid_energy" or "event_paid_stars") || factors[1 - i].Value is not > 0) return null;
+        string unit = factors[i].Stat == "event_paid_energy" ? "能量" : "星";
+        string amount = Number(factors[1 - i], true);
+        // Retain native upgrade highlighting on the multiplier, and leave other previews intact.
+        string plain = Number(new() { Mul = factors }, true);
+        if (rendered == plain.Replace(amount, "[green]" + amount + "[/green]", StringComparison.Ordinal))
+            amount = "[green]" + amount + "[/green]";
+        else if (rendered != plain) return null;
+        return $"该牌每消耗1点{unit}，获得{amount}点格挡。";
+    }
     private static string? RepeatEach(NumberExpression number) => number.Stat switch
     {
+        "event_paid_energy" => "该牌每消耗1点能量",
+        "event_paid_stars" => "该牌每消耗1点星",
         "melody_count" => "每持有一种旋律",
         "result_count" => "本次每消耗一张牌",
         "hand_size" => "手牌中每有一张牌",
