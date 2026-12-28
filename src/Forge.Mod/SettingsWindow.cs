@@ -410,7 +410,7 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
         } });
         Flag(page, T("发送温度参数", "Include temperature"), provider.IncludeTemperature, (c, b) => c with { Provider = c.Provider with { IncludeTemperature = b } });
         Number(page, T("超时（秒）", "Timeout (seconds)"), provider.TimeoutSeconds, 1, 120, (c, n) => c with { Provider = c.Provider with { TimeoutSeconds = n } });
-        Number(page, T("最大输出 Token", "Max output tokens"), provider.MaxTokens, 128, 16384, (c, n) => c with { Provider = c.Provider with { MaxTokens = n } });
+        Number(page, T("最大输出 Token", "Max output tokens"), provider.MaxTokens, 128, 32768, (c, n) => c with { Provider = c.Provider with { MaxTokens = n } });
         Note(page, T("请只填写可信地址。后续请求会将现有密钥和游戏状态发送到该地址。", "Use a trusted URL. Future requests send your configured key and game state there."), Gold);
     }
 

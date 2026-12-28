@@ -7,7 +7,7 @@ public sealed record ProviderConfig
     public string ApiKeyEnvironmentVariable { get; init; } = "NEOWS_COMPANY_API_KEY";
     public string Model { get; init; } = "local-model";
     public int TimeoutSeconds { get; init; } = 120;
-    public int MaxTokens { get; init; } = 16384;
+    public int MaxTokens { get; init; } = 32768;
     public string TokenLimitParameter { get; init; } = "max_tokens";
     public string? ReasoningEffort { get; init; }
     public double? Temperature { get; init; }
@@ -71,8 +71,8 @@ public sealed record ForgeConfig
             || url.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(url.UserInfo)
             || !string.IsNullOrEmpty(url.Query) || !string.IsNullOrEmpty(url.Fragment))
             throw new FormatException("base_url must be an HTTP(S) API root, usually ending in /v1.");
-        if (Provider.MaxTokens is < 128 or > 16384)
-            throw new FormatException("provider.max_tokens must be 128..16384.");
+        if (Provider.MaxTokens is < 128 or > 32768)
+            throw new FormatException("provider.max_tokens must be 128..32768.");
         if (string.IsNullOrWhiteSpace(Provider.Model) || Provider.TimeoutSeconds is < 1 or > 120
             || Provider.Temperature is double temperature && !double.IsFinite(temperature)
             || Provider.Temperature is < 0 or > 2 || Provider.MaxResponseBytes is < 1024 or > 1048576

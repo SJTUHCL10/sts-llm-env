@@ -947,16 +947,17 @@ await Test("configuration bounds", async () =>
     Check(Wire.Encode(new ForgeConfig()).Contains("\"prompt_history_limit\":100"));
     foreach (int limit in new[] { 0, 100, 1000 }) (config with { PromptHistoryLimit = limit }).Validate();
     foreach (int limit in new[] { -1, 1001 }) await Reject(() => (config with { PromptHistoryLimit = limit }).Validate());
-    foreach (int maxTokens in new[] { 128, 16000, 16384 })
+    Check(new ForgeConfig().Provider.MaxTokens == 32768);
+    foreach (int maxTokens in new[] { 128, 16000, 16384, 16385, 32768 })
         (config with { Provider = new() { MaxTokens = maxTokens } }).Validate();
-    foreach (int maxTokens in new[] { 127, 16385 })
+    foreach (int maxTokens in new[] { 127, 32769 })
     {
         try
         {
             (config with { Provider = new() { MaxTokens = maxTokens } }).Validate();
             throw new Exception("Invalid token limit was accepted.");
         }
-        catch (FormatException ex) { Check(ex.Message == "provider.max_tokens must be 128..16384."); }
+        catch (FormatException ex) { Check(ex.Message == "provider.max_tokens must be 128..32768."); }
     }
     await Reject(() => (config with { GeneratedCardsPerReward = 4 }).Validate());
     await Reject(() => (config with { Provider = new() { BaseUrl = "file:///C:/x" } }).Validate());

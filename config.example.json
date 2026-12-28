@@ -33,7 +33,7 @@
     "api_key_environment_variable": "NEOWS_COMPANY_API_KEY",
     "model": "local-model",
     "timeout_seconds": 120,
-    "max_tokens": 16384,
+    "max_tokens": 32768,
     "token_limit_parameter": "max_tokens",
     "reasoning_effort": null,
     "temperature": null,

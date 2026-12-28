@@ -67,7 +67,7 @@
 | `api_key` | 空字符串 | 本地凭据；不要提交到 Git |
 | `api_key_environment_variable` | `NEOWS_COMPANY_API_KEY` | 非空环境变量优先于 `api_key` |
 | `timeout_seconds` | `120` | 单次请求超时，范围 1–120 秒 |
-| `max_tokens` | `16384` | 输出预算，范围 128–16384；服务可能将推理 token 计入预算 |
+| `max_tokens` | `32768` | 输出预算，范围 128–32768；服务可能将推理 token 计入预算 |
 | `token_limit_parameter` | `max_tokens` | 可改为 `max_completion_tokens` |
 | `temperature` | `null` | 为 `null` 时不发送温度参数，使用服务默认；可设置 0–2 的数值 |
 | `include_temperature` | `true` | 温度参数发送开关；设为 `false` 时，即使配置了温度数值也不发送，保留以兼容旧配置 |
