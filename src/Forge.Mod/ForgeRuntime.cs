@@ -38,6 +38,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig initialConfig)
     private readonly Dictionary<CardReward, (string CombatKey, string Key)> _rewardKeys = new();
     private GenerationContext? _lastContext;
     private string ConfigPath => Path.Combine(root, "config.json");
+    internal string SettingsButtonPath(bool main) => Path.Combine(root, "data", main ? "main-button.json" : "pause-button.json");
     internal ForgeConfig Defaults { get; private set; } = initialConfig;
     internal ForgeConfig Config { get; private set; } = initialConfig;
     internal RunSettings? CurrentRun => _pool?.Settings;

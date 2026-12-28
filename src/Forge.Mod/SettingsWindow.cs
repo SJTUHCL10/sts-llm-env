@@ -107,11 +107,13 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
         label.SizeFlagsHorizontal = Grow;
     }
 
+    internal static SystemFont CreateFont() => new()
+        { FontNames = ["Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial"] };
+
     internal void Open(Control menu)
     {
         _window.Title = T("涅奥的陪伴", "Neow’s Company");
-        _window.Theme = new Theme { DefaultFontSize = 18, DefaultFont = new SystemFont
-            { FontNames = ["Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial"] } };
+        _window.Theme = new Theme { DefaultFontSize = 18, DefaultFont = CreateFont() };
         _window.CloseRequested += Close;
         _window.WindowInput += input =>
         {

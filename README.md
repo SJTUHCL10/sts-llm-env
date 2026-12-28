@@ -20,6 +20,8 @@ Store your key in the local `provider.api_key` field or the `NEOWS_COMPANY_API_K
 
 ## In-game settings
 
+Drag the settings button to move it, or right-click to reset it. The main and pause menus remember their positions separately.
+
 Gameplay changes apply to new runs. Continuing a run restores its mechanic policy, style and text, reward count, generation timing and pool capacity from `data/runs`. **Automatic** uses your character, native cards and Prismatic Gem. **Custom + expansion** replaces the character defaults with your selection and keeps the native card and relic checks. **Custom only** uses exactly the selected groups. Clearing all groups here leaves general actions available.
 
 Pausing AI rewards cancels pending requests and keeps your existing cards. New requests resume next combat. Provider edits apply to the next request. Request limits and logging change next combat. Only use a trusted endpoint because the configured key is sent there. No BaseLib dependency is required.
