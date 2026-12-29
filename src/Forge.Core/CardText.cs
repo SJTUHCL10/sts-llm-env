@@ -235,14 +235,15 @@ public static class CardText
         Func<EffectCondition, string>? conditionText = null)
     {
         string actor = EventRelation(rule.Trigger.Where?.Actor ?? "self", chinese);
+        string card = Filter(rule.Trigger.Filter, chinese, resource) + (chinese ? rule.Trigger.Filter?.Id is null ? "牌" : "" : "card");
+        string blockSource = BlockSource(rule.Trigger, card, chinese);
         string when = rule.Trigger.Event switch
         {
             RuleEvent.TurnStart => chinese ? "在你的回合开始时" : "At the start of your turn", RuleEvent.TurnEnd => chinese ? "在你的回合结束时" : "At the end of your turn",
             RuleEvent.CardPlayed => chinese ? "打出" : "play", RuleEvent.CardDrawn => chinese ? "抽到" : "draw", RuleEvent.CardDiscarded => chinese ? "丢弃" : "discard", RuleEvent.CardExhausted => chinese ? "消耗" : "exhaust", RuleEvent.CardGenerated => chinese ? "生成" : "create",
-            _ => EventWhen(rule.Trigger, chinese, resource)
+            _ => EventWhen(rule.Trigger, chinese, resource, blockSource)
         };
         string verb = when;
-        string card = Filter(rule.Trigger.Filter, chinese, resource) + (chinese ? rule.Trigger.Filter?.Id is null ? "牌" : "" : "card");
         if (rule.Trigger.Event is >= RuleEvent.CardPlayed and <= RuleEvent.CardGenerated)
             when = (chinese ? "每当" + actor : "Whenever " + actor + " ") + (chinese ? when : EventVerb(when, actor))
                 + (chinese ? "一张" : " a ") + card;
@@ -256,8 +257,8 @@ public static class CardText
         else if (chinese && rule.Trigger.Event == RuleEvent.CardPlayed && rule.Trigger.Occurrence is null
             && rule.Effects.Any(e => ReadsStat(e.Amount, "event_paid_energy") || ReadsStat(e.Amount, "event_paid_stars")))
             when += "时";
-        var restrictions = EventRestrictions(rule.Trigger, chinese).ToList();
-        if (!RuleEvents.IsCardEvent(rule.Trigger.Event) && rule.Trigger.Filter is not null)
+        var restrictions = EventRestrictions(rule.Trigger, chinese, blockSource.Length > 0).ToList();
+        if (blockSource.Length == 0 && !RuleEvents.IsCardEvent(rule.Trigger.Event) && rule.Trigger.Filter is not null)
             restrictions.Add(chinese ? "由一张" + card + "引发" : "caused by a " + card);
         if (restrictions.Count > 0) when += chinese ? "（" + string.Join("，", restrictions) + "）" : " (" + string.Join(", ", restrictions) + ")";
         string life = rule.Lifetime switch
@@ -309,7 +310,17 @@ public static class CardText
     } : relation switch { "self" => "you", "osty" => "Osty", "self_or_osty" => "you or Osty", "enemy" => "an enemy", _ => "any creature" };
     private static string EventVerb(string verb, string subject) => subject == "you" ? verb : verb + "s";
     private static string Possessive(string subject) => subject == "you" ? "your" : subject + "'s";
-    private static string EventWhen(EffectTrigger trigger, bool chinese, Func<string, string, string>? resource)
+    private static string BlockSource(EffectTrigger trigger, string card, bool chinese)
+    {
+        // AfterBlockGained supplies the same card for the source model and the card filter.
+        if (trigger.Event != RuleEvent.BlockGained || trigger.Where?.SourceKind is not (null or "card")
+            || trigger.Filter is null && trigger.Where?.SourceKind != "card") return "";
+        string owner = trigger.Where?.Source is { } source ? EventRelation(source, chinese) : "";
+        if (chinese)
+            return "通过" + (owner.Length > 0 ? owner + "的" : "") + (card == "牌" ? "卡牌" : card);
+        return " from " + (owner.Length > 0 ? Possessive(owner) + " " : "a ") + card;
+    }
+    private static string EventWhen(EffectTrigger trigger, bool chinese, Func<string, string, string>? resource, string blockSource)
     {
         var w = trigger.Where;
         string actor = EventRelation(w?.Actor ?? "self", chinese);
@@ -338,8 +349,8 @@ public static class CardText
                 Verb("deal") + " " + damage + (w?.Target is null ? "" : " to " + recipient)),
             RuleEvent.DamageReceived => chinese ? $"每当{recipient}受到{(w?.Actor is null ? "" : actor + "造成的")}{damage}时"
                 : $"After {recipient} {(recipient == "you" || recipient == "you or Osty" ? "take" : "takes")} {damage}{(w?.Actor is null ? "" : " from " + actor)}",
-            RuleEvent.BlockGained => chinese ? $"每当{EventRelation(w?.Actor ?? w?.Target ?? "self", true)}获得格挡时"
-                : $"After {EventRelation(w?.Actor ?? w?.Target ?? "self", false)} {EventVerb("gain", EventRelation(w?.Actor ?? w?.Target ?? "self", false))} Block",
+            RuleEvent.BlockGained => chinese ? $"每当{EventRelation(w?.Actor ?? w?.Target ?? "self", true)}{blockSource}获得格挡时"
+                : $"After {EventRelation(w?.Actor ?? w?.Target ?? "self", false)} {EventVerb("gain", EventRelation(w?.Actor ?? w?.Target ?? "self", false))} Block{blockSource}",
             RuleEvent.PowerAmountChanged when namedDebuffChange is not null => namedDebuffChange,
             RuleEvent.PowerAmountChanged => w is { Target: not null, Actor: null }
                 ? chinese ? w.PowerType is not null ? $"每当{recipient}的{powerChange}时" : $"每当{recipient}的{power}层数改变时" : $"After {Possessive(recipient)} {power} amount changes"
@@ -400,7 +411,7 @@ public static class CardText
             _ => chinese ? "该生物" : "that creature"
         };
     }
-    private static IEnumerable<string> EventRestrictions(EffectTrigger trigger, bool chinese)
+    private static IEnumerable<string> EventRestrictions(EffectTrigger trigger, bool chinese, bool sourceRendered)
     {
         var w = trigger.Where;
         if (w is null) yield break;
@@ -408,7 +419,7 @@ public static class CardText
             || trigger.Event == RuleEvent.BlockGained && w.Actor is not null && w.Actor != target))
             yield return chinese ? trigger.Event == RuleEvent.BlockGained ? "仅计入" + EventRelation(target, true) + "获得的格挡" : "至少影响" + EventRelation(target, true)
                 : "affecting " + EventRelation(target, false);
-        if (w.Source is not null || w.SourceKind is not null)
+        if (!sourceRendered && (w.Source is not null || w.SourceKind is not null))
         {
             string owner = w.Source is { } source ? chinese ? EventRelation(source, true) + "的" : Possessive(EventRelation(source, false)) + " " : "";
             string cause = w.SourceKind switch

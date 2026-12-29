@@ -2069,6 +2069,25 @@ await Test("event filters and source references render all meaningful restrictio
     Check(CardText.RenderRule(rule with { Trigger = new() { Event = RuleEvent.StarsSpent } }, true).Contains("花费星"));
     return Task.CompletedTask;
 });
+await Test("block descriptions name the source card once and retain other restrictions", () =>
+{
+    string Render(CardFilter? filter, EventFilter? where, bool chinese = true) => CardText.RenderRule(new()
+    {
+        Trigger = new() { Event = RuleEvent.BlockGained, Filter = filter, Where = where },
+        Effects = [new() { Kind = EffectKind.ApplyPower, Power = "aim", Amount = 1 }]
+    }, chinese, combatIsImplicit: true);
+    var skill = new CardFilter { Type = "skill" };
+    var card = new EventFilter { SourceKind = "card" };
+    const string expected = "每当你通过技能牌获得格挡时，获得1点瞄准。";
+    Check(Render(skill, card) == expected);
+    Check(Render(skill, null) == expected);
+    Check(Render(null, card) == "每当你通过卡牌获得格挡时，获得1点瞄准。");
+    Check(Render(skill, card with { Source = "self", Target = "osty", OwnTurn = true })
+        == "每当奥斯提通过你的技能牌获得格挡时（仅在你的回合），获得1点瞄准。");
+    Check(Render(null, new() { SourceKind = "relic" }) == "每当你获得格挡时（由遗物引发），获得1点瞄准。");
+    Check(Render(skill, card, false).StartsWith("After you gain Block from a skill card, "));
+    return Task.CompletedTask;
+});
 await Test("event descriptions use native-style subjects and preserve damage and source restrictions", () =>
 {
     var mark = new CardRule
