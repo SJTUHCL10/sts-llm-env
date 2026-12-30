@@ -4,7 +4,11 @@
 
 请求发往 `/chat/completions`，`messages` 按顺序仅包含一条 `system` 和一条 `user`。`PromptBuilder.Build` 把投影后的观测 JSON 序列化并拼在 `user.content` 的 `OBSERVATION_JSON:` 标记后；它不是独立消息或请求字段。
 
-系统提示按设计目标、输出结构、动作、数值与条件、规则时机、观察数据组织。模板直接消费当前局的角色机制：费用、关键词、目标、动作、stat、事件和别名目录只列可用项；角色说明融入对应位置，不再用 if enabled 或末尾 Optional 补丁。自定义 system_prompt 与 instructions 按配置原样使用，包括曾经的默认文字；不再按旧默认字符串自动替换。用户消息仅包含：
+系统提示先给出设计目标与游戏基础知识，再用一张完整的双形态 JSON 示例说明输出结构。动作表按 `kind` 列出同层字段。升级延续基础形态的设计，稀有度提供定位建议，不增加校验限制。默认 balanced 参照同稀有度原生奖励，experimental 鼓励带有铺垫或代价的强联动。两者默认使用中文牌名和可选中文风味。已有配置中的 `system_prompt` 与 `instructions` 仍原样使用。
+
+提示按本局开放的机制列出字段和别名。战斗数值与规则专用的 `event_*` 分开列出。只有 `lifetime:turn` 接受正整数 `turns`，默认 1。`filter` 可用于有卡牌信息的事件，包括 `melody_gained` 和三种箭矢事件，来源卡缺失时筛选不匹配。`where.melody` 仅用于 `melody_gained`，取值 wah、cho 或 ki。`occurrence` 仅用于卡牌事件，不能与 `where` 同用。
+
+用户消息仅包含：
 
 ```text
 REQUESTED_COUNT=1

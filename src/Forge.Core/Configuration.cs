@@ -20,8 +20,8 @@ public sealed record ProviderConfig
 
 public sealed record StyleConfig
 {
-    public string SystemPrompt { get; init; } = "Design fair, interesting Slay the Spire 2 cards with effects supported by the card language.";
-    public string Instructions { get; init; } = "Chinese names. Design a memorable card around one idea. A single effect is welcome. Vary mechanics and effects.";
+    public string SystemPrompt { get; init; } = "Aim for power and efficiency comparable to native rewards of the same rarity.";
+    public string Instructions { get; init; } = "Write names and optional flavor text in Chinese.";
 }
 
 public sealed record ForgeConfig
@@ -48,7 +48,7 @@ public sealed record ForgeConfig
     public Dictionary<string, StyleConfig> Styles { get; init; } = new()
     {
         ["balanced"] = new(),
-        ["experimental"] = new() { Instructions = "Chinese names. Explore a striking new play pattern with one central idea. Powerful synergies are welcome. Keep the card readable; avoid unrelated clauses." }
+        ["experimental"] = new() { SystemPrompt = "Explore unusual play patterns and powerful synergies with clear setup or tradeoffs." }
     };
     public ProviderConfig Provider { get; init; } = new();
 

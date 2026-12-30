@@ -743,6 +743,30 @@ await Test("native deck mechanics combine evidence per card, never by pool or ge
     }) Check(From(new { deck = new[] { new { id } } }) == expected);
     return Task.CompletedTask;
 });
+await Test("prompt example validates and event guidance follows enabled mechanics", () =>
+{
+    foreach (var run in new[] { context.Run, Wire.Decode<JsonElement>("""{"relics":[{"id":"PRISMATIC_GEM"}]}""") })
+    {
+        var mechanics = CharacterMechanics.Resolve(run, config.Mechanics);
+        var lines = PromptBuilder.Build(config, context with { Run = run }).System.Split('\n');
+        string Line(string prefix) => lines.Single(line => line.StartsWith(prefix, StringComparison.Ordinal)).TrimEnd();
+        var example = Wire.Decode<CardBatch>(Line("{\"cards\":"));
+        mechanics.ValidateGenerated(example.Cards.Single());
+        var filterEvents = Line("- filter matches event.card on: ").Split(": ")[1].TrimEnd('.').Split(',');
+        foreach (var kind in Enum.GetValues<RuleEvent>())
+        {
+            var name = JsonNamingPolicy.SnakeCaseLower.ConvertName(kind.ToString());
+            Check(filterEvents.Contains(name) == (mechanics.AllowsEvent(kind) && RuleEvents.CarriesCard(kind)));
+        }
+        Check(lines.Any(line => line.Contains("melody?:wah|cho|ki")) == mechanics.Melodies);
+        Check(!Line("Combat stats:").Contains("event_"));
+        var ruleStats = Line("Rule-only stats: ").Split(": ")[1].Split('.')[0].Split(',');
+        Check(ruleStats.ToHashSet().SetEquals(MechanicCatalog.Stats.Where(s =>
+            s.StartsWith("event_", StringComparison.Ordinal) && mechanics.AllowsStat(s))));
+        Check(lines.Any(line => line.Contains("Only lifetime:turn accepts turns")));
+    }
+    return Task.CompletedTask;
+});
 await Test("each individual mechanic exposes only its own background and protocol features", () =>
 {
     (string Id, Mechanic Group, string Background, string Feature)[] cases =
@@ -771,7 +795,7 @@ await Test("each individual mechanic exposes only its own background and protoco
         foreach (var (_, group, background, feature) in cases)
             if (system.Contains(background) != (group == expected) || system.Contains(feature) != (group == expected))
                 throw new Exception($"Unexpected {group} instructions for {id}.");
-        foreach (string shared in new[] { "discard(target)", "copy(target", "transform(target", "card_generated", "character|colorless" })
+        foreach (string shared in new[] { "discard, upgrade, play: {target}", "copy: {target", "transform: {target", "card_generated", "character|colorless" })
             Check(system.Contains(shared));
     }
     return Task.CompletedTask;
@@ -2052,7 +2076,7 @@ await Test("new event mechanics obey character gates and appear in provider inst
     foreach (string character in new[] { "IRONCLAD", "NECROBINDER" })
     {
         string instructions = PromptBuilder.Build(config, context with { Run = JsonSerializer.SerializeToElement(new { character }) }).System;
-        Check(instructions.Contains("damage_given observes self;") && !instructions.Contains("damage_given observes self or Osty"));
+        Check(instructions.Contains("actor=self (including damage_given"));
     }
 });
 await Test("event filters and source references render all meaningful restrictions", () =>
@@ -2254,7 +2278,7 @@ await Test("melody design guidance and fatal shot follow-ups match the available
 {
     var system = PromptBuilder.Build(config, context with { Run = JsonSerializer.SerializeToElement(new { character = "FOOL" }) }).System;
     Check(system.Contains("Wah favors damage, Cho favors Block, and Ki favors other effects"));
-    Check(system.Contains("including nested on_fatal and on_shoot") && system.Contains("on_fatal:[{kind:shoot_arrow,target:random_enemy"));
+    Check(system.Contains("including nested on_fatal and on_shoot") && system.Contains("shoot_arrow: {target:enemy|random_enemy"));
     var shot = new CardEffect { Kind = EffectKind.ShootArrow, Target = "enemy", Amount = 12 };
     CardDefinition Card(CardEffect action) => valid with { Forms = valid.Forms.Select(f => f with { Effects = [action] }).ToArray() };
     var follow = shot with { Target = "random_enemy" };
@@ -2293,7 +2317,7 @@ await Test("Fool capabilities gate arrows independently and expose native tags a
         && combat.GetProperty("enemies")[0].GetProperty("impaled_arrows").GetInt32() == 1);
     string enabled = PromptBuilder.Build(config, context with { Run = shooter, State = state }).System;
     string all = PromptBuilder.Build(config, context with { Run = prismatic, State = state }).System;
-    Check(enabled.Contains("Never put shoot in Card.tags") && enabled.Contains("Archery / 射箭"));
+    Check(enabled.Contains("filter.tag shoot is inferred from shoot_arrow") && enabled.Contains("Archery / 射箭"));
     Check(enabled.Contains("shoot_arrow") && !enabled.Contains("melody_gained") && enabled.Contains("on_shoot"));
     Check(all.Contains("shoot_arrow") && all.Contains("melody_gained") && all.Contains("joy,sadness"));
     var form = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.DislodgeArrow, Target = "enemy" }] };

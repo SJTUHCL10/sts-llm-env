@@ -19,12 +19,12 @@
   "active_style": "balanced",
   "styles": {
     "balanced": {
-      "system_prompt": "Design fair, interesting Slay the Spire 2 cards with effects supported by the card language.",
-      "instructions": "Chinese names. Design a memorable card around one idea. A single effect is welcome. Vary mechanics and effects."
+      "system_prompt": "Aim for power and efficiency comparable to native rewards of the same rarity.",
+      "instructions": "Write names and optional flavor text in Chinese."
     },
     "experimental": {
-      "system_prompt": "Design fair, interesting Slay the Spire 2 cards with effects supported by the card language.",
-      "instructions": "Chinese names. Explore a striking new play pattern with one central idea. Powerful synergies are welcome. Keep the card readable; avoid unrelated clauses."
+      "system_prompt": "Explore unusual play patterns and powerful synergies with clear setup or tradeoffs.",
+      "instructions": "Write names and optional flavor text in Chinese."
     }
   },
   "provider": {
