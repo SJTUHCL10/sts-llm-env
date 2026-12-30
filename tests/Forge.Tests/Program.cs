@@ -2293,7 +2293,7 @@ await Test("Fool capabilities gate arrows independently and expose native tags a
         && combat.GetProperty("enemies")[0].GetProperty("impaled_arrows").GetInt32() == 1);
     string enabled = PromptBuilder.Build(config, context with { Run = shooter, State = state }).System;
     string all = PromptBuilder.Build(config, context with { Run = prismatic, State = state }).System;
-    Check(enabled.Contains("Never put shoot in Card.tags") && enabled.Contains("For the Fool, archery"));
+    Check(enabled.Contains("Never put shoot in Card.tags") && enabled.Contains("Archery / 射箭"));
     Check(enabled.Contains("shoot_arrow") && !enabled.Contains("melody_gained") && enabled.Contains("on_shoot"));
     Check(all.Contains("shoot_arrow") && all.Contains("melody_gained") && all.Contains("joy,sadness"));
     var form = new CardForm { Cost = new(), Effects = [new() { Kind = EffectKind.DislodgeArrow, Target = "enemy" }] };
