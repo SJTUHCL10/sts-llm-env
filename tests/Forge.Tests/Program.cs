@@ -757,6 +757,24 @@ await Test("native deck mechanics combine evidence per card, never by pool or ge
     }) Check(From(new { deck = new[] { new { id } } }) == expected);
     return Task.CompletedTask;
 });
+await Test("optional mechanic lines leave only paragraph breaks in system prompts", () =>
+{
+    Mechanic[] options = [Mechanic.Osty, Mechanic.Forge, Mechanic.Stars, Mechanic.Orbs, Mechanic.Melodies, Mechanic.Archery];
+    for (int mask = 0; mask < (1 << options.Length); mask++)
+    {
+        var enabled = options.Where((_, i) => (mask & (1 << i)) != 0).ToArray();
+        var settings = config with { Mechanics = new() { Mode = MechanicsMode.CustomOnly, Enabled = enabled } };
+        string system = PromptBuilder.Build(settings, context).System.ReplaceLineEndings("\n");
+        string[] paragraphs = system[system.IndexOf("NUMBERS AND CONDITIONS\n", StringComparison.Ordinal)..].Split("\n\n");
+        Check(paragraphs.Length == 5 && paragraphs.All(p => p.Split('\n').All(line => !string.IsNullOrWhiteSpace(line))));
+        Check(paragraphs[1].StartsWith("RULES AND TIMING\n") && paragraphs[2].StartsWith("trigger.where ")
+            && paragraphs[3].StartsWith("EVENT DATA\n") && paragraphs[4].StartsWith("OBSERVATIONS\n"));
+        Check(paragraphs[0].Contains("Melody tags prefix") == enabled.Contains(Mechanic.Melodies));
+        Check(paragraphs[2].Contains("- orb_channeled/") == enabled.Contains(Mechanic.Orbs));
+        Check(paragraphs[3].Split('\n').Count(line => line.StartsWith("- ")) == 5 + enabled.Length);
+    }
+    return Task.CompletedTask;
+});
 await Test("prompt example validates and event guidance follows enabled mechanics", () =>
 {
     foreach (var run in new[] { context.Run, Wire.Decode<JsonElement>("""{"relics":[{"id":"PRISMATIC_GEM"}]}""") })

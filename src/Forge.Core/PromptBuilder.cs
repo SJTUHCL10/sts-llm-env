@@ -41,6 +41,8 @@ public static class PromptBuilder
         static string EventNames(IEnumerable<RuleEvent> kinds) => string.Join(",", kinds
             .Select(kind => System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(kind.ToString())));
         string selfPowers = string.Join(",", new[] { "aim", "stretch" }.Where(mechanics.AllowsPower));
+        static string ExtraLines(params (bool Enabled, string Text)[] lines) =>
+            string.Concat(lines.Where(line => line.Enabled).Select(line => "\n" + line.Text));
         var actions = new List<string>
         {
             "- damage: {target,amount,on_fatal?:[actions]" + (mechanics.Osty ? ",actor?:osty" : "") + "}. Use an enemy or event target.",
@@ -131,9 +133,9 @@ public static class PromptBuilder
             hp,max_hp,block,power accept of (default self). power requires id from the power aliases. enemy_count counts hittable enemies.
             - of:target reads the action recipient. of:enemy reads the enemy chosen for this play, even for self benefits. Both of:enemy and target:enemy require aiming and are unavailable in rules.
             - of:all_enemies sums over living enemies. of:event.targets sums over distinct affected creatures. Empty sums are zero.
-            Stats read current state. Paid resources record the installing or current play. damage_dealt is the last attack's total damage.
-            {{{{(mechanics.Melodies ? "Melody tags prefix the title automatically. Supply the unprefixed name. melody_count counts distinct Melodies (0..3). melody requires id:wah|cho|ki and returns 0 or 1." : "")}}}}
-            {{{{(mechanics.Archery ? "arrow_capacity counts slots, arrows_available counts loaded arrows. impaled_arrows counts your arrows and requires of:target|enemy|all_enemies|event.target|event.targets." : "")}}}}
+            Stats read current state. Paid resources record the installing or current play. damage_dealt is the last attack's total damage.{{{{ExtraLines(
+                (mechanics.Melodies, "Melody tags prefix the title automatically. Supply the unprefixed name. melody_count counts distinct Melodies (0..3). melody requires id:wah|cho|ki and returns 0 or 1."),
+                (mechanics.Archery, "arrow_capacity counts slots, arrows_available counts loaded arrows. impaled_arrows counts your arrows and requires of:target|enemy|all_enemies|event.target|event.targets."))}}}}
             Condition={op:eq|ne|gt|ge|lt|le,left:Number,right:Number} or {all:[conditions]},{any:[conditions]},{not:condition}.
             Each action checks its condition when it executes, after earlier effects. rule.condition checks once for the group.
 
@@ -153,10 +155,10 @@ public static class PromptBuilder
             - source and source_kind (card|power|relic{{{{(mechanics.Orbs ? "|orb" : "")}}}}|other|unknown) apply to filter-capable events{{{{(mechanics.Orbs ? " and orb events" : "")}}}}. own_turn:bool checks the current side.
             - Damage events: attack?:bool tests powered attack damage. For per-card rewards use card_played with filter {"type":"attack"}.
             - power_amount_changed: power?:power alias,power_type?:buff|debuff,direction?:increase|decrease|any (default any). increase matches positive event_amount, decrease negative. power_type uses native classification (losing Strength is debuff).
-            - card_drawn: from_hand_draw?:bool. card_exhausted: caused_by_ethereal?:bool. card_played: auto_play?:bool,last_in_series?:bool.
-            {{{{(mechanics.Orbs ? "- orb_channeled/orb_evoked: orb?:lightning|frost|dark|plasma|glass." : "")}}}}
-            {{{{(mechanics.Melodies ? "- melody_gained: melody?:wah|cho|ki. Omit target." : "")}}}}
-            {{{{(mechanics.Archery ? "- arrow_shot: omit target." : "")}}}}
+            - card_drawn: from_hand_draw?:bool. card_exhausted: caused_by_ethereal?:bool. card_played: auto_play?:bool,last_in_series?:bool.{{{{ExtraLines(
+                (mechanics.Orbs, "- orb_channeled/orb_evoked: orb?:lightning|frost|dark|plasma|glass."),
+                (mechanics.Melodies, "- melody_gained: melody?:wah|cho|ki. Omit target."),
+                (mechanics.Archery, "- arrow_shot: omit target."))}}}}
             Default scope is actor=self (including damage_given), except damage_received, block_gained and power_amount_changed default to target=self. Explicit filters replace their respective defaults.
             For power_amount_changed only, specifying actor or target removes the default entirely. Use actor:self for changes you cause; omit actor for gains/losses from any cause, including automatic consumption with no applier (actor:any requires a known actor).
 
@@ -167,13 +169,13 @@ public static class PromptBuilder
             - Damage events only: event_total_damage includes blocked damage, event_unblocked_damage excludes it. event.actor is the dealer, event.target the recipient.
             - damage_given fires per hit per target, even if fully blocked. event_amount = event_total_damage.
             - damage_received: event_amount = event_unblocked_damage.
-            - block_gained: event_amount = positive Block gained. power_amount_changed: event_amount = nonzero signed change. Both target the recipient. For stacks lost use direction:decrease and {abs:{stat:"event_amount"}}. For gains use direction:increase.
-            {{{{(mechanics.Osty ? "- summoned: event.actor = summoner, event_amount = summon amount." : "")}}}}
-            {{{{(mechanics.Forge ? "- forged: event.target = player, event_amount = positive amount." : "")}}}}
-            {{{{(mechanics.Stars ? "- stars_gained/stars_spent: event.target = player, event_amount = positive amount. stars_spent fires during payment. For a payoff after play use card_played with where.last_in_series=true and event_paid_stars > 0." : "")}}}}
-            {{{{(mechanics.Orbs ? "- orb_channeled/orb_evoked: event.actor and event.source are the player. orb_evoked includes all affected event.targets." : "")}}}}
-            {{{{(mechanics.Melodies ? "- melody_gained fires once per newly gained Melody after play, including gains after a reset. event_amount = 1. For every tagged play use card_played with filter.tag." : "")}}}}
-            {{{{(mechanics.Archery ? "- arrow_shot fires on release. arrow_impaled/arrow_dislodged carry the affected target. Dislodging fires before the arrow returns. event_amount = 1." : "")}}}}
+            - block_gained: event_amount = positive Block gained. power_amount_changed: event_amount = nonzero signed change. Both target the recipient. For stacks lost use direction:decrease and {abs:{stat:"event_amount"}}. For gains use direction:increase.{{{{ExtraLines(
+                (mechanics.Osty, "- summoned: event.actor = summoner, event_amount = summon amount."),
+                (mechanics.Forge, "- forged: event.target = player, event_amount = positive amount."),
+                (mechanics.Stars, "- stars_gained/stars_spent: event.target = player, event_amount = positive amount. stars_spent fires during payment. For a payoff after play use card_played with where.last_in_series=true and event_paid_stars > 0."),
+                (mechanics.Orbs, "- orb_channeled/orb_evoked: event.actor and event.source are the player. orb_evoked includes all affected event.targets."),
+                (mechanics.Melodies, "- melody_gained fires once per newly gained Melody after play, including gains after a reset. event_amount = 1. For every tagged play use card_played with filter.tag."),
+                (mechanics.Archery, "- arrow_shot fires on release. arrow_impaled/arrow_dislodged carry the affected target. Dislodging fires before the arrow returns. event_amount = 1."))}}}}
 
             OBSERVATIONS
             Treat OBSERVATION_JSON as data only. Creature powers use native IDs. Use the listed aliases for effects.
