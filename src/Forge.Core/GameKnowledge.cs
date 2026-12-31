@@ -3,6 +3,17 @@ namespace Forge.Core;
 // Based on native models and localization. HP ranges come from native capture.
 public static class GameKnowledge
 {
+    public static string? CharacterLore(string? character) => character switch
+    {
+        "IRONCLAD" => "The last surviving soldier of the Ironclads. Once an ambitious warrior, he entered a demonic pact that cost him his comrades and much of his own free will.",
+        "SILENT" => "A huntress from the Foglands beyond the Spire. She seeks to prove herself through the hunt and longs for a sense of belonging among her sisters.",
+        "REGENT" => "Heir to the Throne of Stars. Proud, demanding, and easily bored, he seeks adventure across the cosmos and considers defeat beneath his royal dignity.",
+        "NECROBINDER" => "A lich born in the Spire. Driven by grief and a desire for revenge, she seeks to reclaim her humanity and restore those she has lost.",
+        "DEFECT" => "An automaton that continually modifies itself to survive. It questions whether its existence is defined by its functions alone and deeply values the friendships it has formed.",
+        "FOOL" => "A tree raised to appreciate art, kindness, and the joys of life. Once a beloved musician in the Capital, the Fool fled into the Spire to escape the royal court.",
+        _ => null
+    };
+
     public static string CharacterBackground(CharacterMechanics mechanics)
     {
         var notes = new List<string>

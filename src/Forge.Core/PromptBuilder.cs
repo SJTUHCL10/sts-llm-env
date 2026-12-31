@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Forge.Core;
 
 public static class PromptBuilder
@@ -5,7 +7,10 @@ public static class PromptBuilder
     public static Prompt Build(ForgeConfig config, GenerationContext context)
     {
         var mechanics = CharacterMechanics.Resolve(context.Run, config.Mechanics);
-        string system = BuildSystem(config, mechanics);
+        string? lore = context.Run.ValueKind == JsonValueKind.Object
+            && context.Run.TryGetProperty("character", out var character) && character.ValueKind == JsonValueKind.String
+            ? GameKnowledge.CharacterLore(character.GetString()) : null;
+        string system = BuildSystem(config, mechanics, lore);
         for (int history = Math.Min(config.PromptHistoryLimit, context.GenerationHistory.Length); history >= 0; history--)
         {
             string user = $"REQUESTED_COUNT={config.GeneratedCardsPerReward}\nOBSERVATION_JSON:\n{Wire.Encode(ObservationProjector.Project(context, history, mechanics))}";
@@ -14,9 +19,10 @@ public static class PromptBuilder
         throw new FormatException("Deck/state/style exceed max_prompt_characters.");
     }
 
-    private static string BuildSystem(ForgeConfig config, CharacterMechanics mechanics)
+    private static string BuildSystem(ForgeConfig config, CharacterMechanics mechanics, string? lore)
     {
         var style = config.Styles[config.ActiveStyle];
+        string background = lore is null ? "" : $"CHARACTER BACKGROUND\n{lore}\n\n";
         string discrete = "repeat,count,target.count,set_cost" + (mechanics.Forge ? ",forge" : "")
             + (mechanics.Orbs ? ",channel" : "") + (mechanics.Archery ? ",hits,gain_arrow_slots" : "");
         string powers = string.Join(",", MechanicCatalog.Powers.Where(mechanics.AllowsPower));
@@ -77,7 +83,7 @@ public static class PromptBuilder
             {{{{style.SystemPrompt}}}}
             Style: {{{{style.Instructions}}}}
 
-            GAME MECHANICS BACKGROUND
+            {{{{background}}}}GAME MECHANICS BACKGROUND
             {{{{GameKnowledge.CharacterBackground(mechanics)}}}}
 
             OUTPUT

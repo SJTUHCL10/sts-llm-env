@@ -935,6 +935,28 @@ await Test("observation cards share protocol fields and history text includes ba
     Check(observed.Run.GetRawText() == run.GetRawText());
     return Task.CompletedTask;
 });
+await Test("prompt includes only the current character's English background even with all mechanics enabled", () =>
+{
+    var openings = new Dictionary<string, string>
+    {
+        ["IRONCLAD"] = "The last surviving soldier",
+        ["SILENT"] = "A huntress from the Foglands",
+        ["REGENT"] = "Heir to the Throne of Stars",
+        ["NECROBINDER"] = "A lich born in the Spire",
+        ["DEFECT"] = "An automaton that continually modifies itself",
+        ["FOOL"] = "A tree raised to appreciate art"
+    };
+    foreach (var (character, opening) in openings)
+    {
+        var run = JsonSerializer.SerializeToElement(new { character, relics = new[] { new { id = "PRISMATIC_GEM" } } });
+        string system = PromptBuilder.Build(config, context with { Run = run }).System;
+        Check(system.Contains("CHARACTER BACKGROUND\n" + opening));
+        Check(openings.Values.Count(value => system.Contains(value)) == 1);
+    }
+    foreach (var run in new[] { JsonSerializer.SerializeToElement(new { character = "UNKNOWN" }), JsonSerializer.SerializeToElement(new { }) })
+        Check(!PromptBuilder.Build(config, context with { Run = run }).System.Contains("CHARACTER BACKGROUND"));
+    return Task.CompletedTask;
+});
 await Test("prompt exposes character mechanics only when enabled by character, relic or native deck", () =>
 {
     void CheckMechanics(object run, bool stars, bool osty, bool defect)
