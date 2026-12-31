@@ -10,6 +10,7 @@ public sealed record EventFilter
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SourceKind { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Power { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PowerType { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Direction { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Temporary { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Orb { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Melody { get; init; }
@@ -30,6 +31,7 @@ public sealed record RuleEventFacts
     public string SourceKind { get; init; } = "unknown";
     public string? Power { get; init; }
     public string? PowerType { get; init; }
+    public decimal Amount { get; init; }
     public bool? Temporary { get; init; }
     public string? Orb { get; init; }
     public string? Melody { get; init; }
@@ -57,6 +59,7 @@ public static class RuleEvents
         && (filter.SourceKind is null || filter.SourceKind == facts.SourceKind)
         && (filter.Power is null || filter.Power == facts.Power)
         && (filter.PowerType is null || filter.PowerType == facts.PowerType)
+        && (filter.Direction switch { "increase" => facts.Amount > 0, "decrease" => facts.Amount < 0, "any" => facts.Amount != 0, null => true, _ => false })
         && (filter.Temporary is null || filter.Temporary == facts.Temporary)
         && (filter.Orb is null || filter.Orb == facts.Orb)
         && (filter.Melody is null || filter.Melody == facts.Melody)
@@ -80,7 +83,8 @@ public static class RuleEvents
         Require(w.SourceKind is null or "card" or "power" or "relic" or "orb" or "other" or "unknown", "Invalid event source kind.");
         Require(w.Power is null || MechanicCatalog.Powers.Contains(w.Power), "Unknown event power.");
         Require(w.PowerType is null or "buff" or "debuff", "Invalid event power type.");
-        Require(w.Power is null && w.PowerType is null && w.Temporary is null || trigger.Event == RuleEvent.PowerAmountChanged, "Power filters require power_amount_changed.");
+        Require(w.Direction is null or "increase" or "decrease" or "any", "Invalid power change direction.");
+        Require(w.Power is null && w.PowerType is null && w.Direction is null && w.Temporary is null || trigger.Event == RuleEvent.PowerAmountChanged, "Power filters require power_amount_changed.");
         Require(w.Orb is null || MechanicCatalog.Orbs.Contains(w.Orb) && w.Orb != "random"
             && trigger.Event is RuleEvent.OrbChanneled or RuleEvent.OrbEvoked, "Orb filter requires an orb event and concrete type.");
         Require(w.Melody is null || trigger.Event == RuleEvent.MelodyGained && MechanicCatalog.Melodies.Contains(w.Melody), "Melody filter requires melody_gained and wah, cho or ki.");

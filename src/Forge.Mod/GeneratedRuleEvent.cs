@@ -35,7 +35,7 @@ internal sealed record GeneratedRuleEvent(RuleEvent Kind)
         {
             CardModel => "card", PowerModel => "power", RelicModel => "relic", OrbModel => "orb", null => "unknown", _ => "other"
         },
-        Power = Power, PowerType = PowerType, Temporary = Temporary, Orb = Orb, Melody = Melody, Attack = Attack,
+        Amount = Amount, Power = Power, PowerType = PowerType, Temporary = Temporary, Orb = Orb, Melody = Melody, Attack = Attack,
         OwnTurn = owner.CombatState is { } combat ? combat.CurrentSide == owner.Side : null,
         FromHandDraw = FromHandDraw, CausedByEthereal = CausedByEthereal,
         AutoPlay = Play?.IsAutoPlay, LastInSeries = Play?.IsLastInSeries
@@ -49,7 +49,7 @@ internal sealed record GeneratedRuleEvent(RuleEvent Kind)
             RuleEvent.DamageReceived => trigger.Where?.Target is not null || Target == owner,
             RuleEvent.BlockGained => trigger.Where?.Actor is not null || trigger.Where?.Target is not null || Target == owner,
             RuleEvent.DamageGiven => trigger.Where?.Actor is not null || Actor == owner,
-            RuleEvent.PowerAmountChanged => trigger.Where?.Actor is not null || trigger.Where?.Target is not null || Actor == owner,
+            RuleEvent.PowerAmountChanged => trigger.Where?.Actor is not null || trigger.Where?.Target is not null || Target == owner,
             _ => trigger.Where?.Actor is not null || Actor == owner
         };
     }

@@ -121,8 +121,8 @@ public static class PromptBuilder
             Only pick:choose offers options (1..10, default 3) for one choice per count.
 
             NUMBERS AND CONDITIONS
-            Number=decimal literal, {stat:NAME,of?:{{{{subjects}}}},id?:string}, {add:[numbers]}, {sub:[a,b]}, {mul:[numbers]} or {div:[a,b]}.
-            Use one stat or arithmetic operator per expression (depth up to 6). add/mul take 2..4 operands. sub computes a-b. div computes a/b with b nonzero.
+            Number=decimal literal, {stat:NAME,of?:{{{{subjects}}}},id?:string}, {add:[numbers]}, {sub:[a,b]}, {mul:[numbers]}, {div:[a,b]}, {abs:number} or {mod:[a,b]}.
+            Use one stat or arithmetic operator per expression (depth up to 6). add/mul take 2..4 operands. sub computes a-b. abs gives absolute value. div=a/b; mod gives decimal remainder (sign of a). Both require nonzero b.
             amount,repeat,count,target.count{{{{(mechanics.Archery ? " and hits" : "")}}}} accept Number. Arithmetic and comparisons keep decimal precision.
             Discrete values ({{{{discrete}}}}) truncate toward zero and are nonnegative. {{{{(mechanics.Orbs ? "orb_slots truncates with its sign. " : "")}}}}Positive draw rounds up.
             Fixed costs, filter costs, options and rule counters use integers.
@@ -152,13 +152,13 @@ public static class PromptBuilder
             - actor, target, source each accept self{{{{(mechanics.Osty ? "|osty|self_or_osty" : "")}}}}|enemy|any. target matches any affected creature and keeps the full event.targets.
             - source and source_kind (card|power|relic{{{{(mechanics.Orbs ? "|orb" : "")}}}}|other|unknown) apply to filter-capable events{{{{(mechanics.Orbs ? " and orb events" : "")}}}}. own_turn:bool checks the current side.
             - Damage events: attack?:bool tests powered attack damage. For per-card rewards use card_played with filter {"type":"attack"}.
-            - power_amount_changed: power?:power alias,power_type?:buff|debuff,temporary?:bool. power_type classifies the signed change.
+            - power_amount_changed: power?:power alias,power_type?:buff|debuff,direction?:increase|decrease|any (default any). increase matches positive event_amount, decrease negative. power_type uses native classification (losing Strength is debuff).
             - card_drawn: from_hand_draw?:bool. card_exhausted: caused_by_ethereal?:bool. card_played: auto_play?:bool,last_in_series?:bool.
             {{{{(mechanics.Orbs ? "- orb_channeled/orb_evoked: orb?:lightning|frost|dark|plasma|glass." : "")}}}}
             {{{{(mechanics.Melodies ? "- melody_gained: melody?:wah|cho|ki. Omit target." : "")}}}}
             {{{{(mechanics.Archery ? "- arrow_shot: omit target." : "")}}}}
-            Default scope is actor=self (including damage_given and power_amount_changed), except damage_received and block_gained use target=self.
-            Explicit actor replaces actor scope. Explicit target replaces recipient scope or widens power_amount_changed to other or unknown appliers.
+            Default scope is actor=self (including damage_given), except damage_received, block_gained and power_amount_changed default to target=self. Explicit filters replace their respective defaults.
+            For power_amount_changed only, specifying actor or target removes the default entirely. Use actor:self for changes you cause; omit actor for gains/losses from any cause, including automatic consumption with no applier (actor:any requires a known actor).
 
             EVENT DATA
             event.actor performs the action, event.source is the source creature when known, event.target is the first affected creature.
@@ -167,7 +167,7 @@ public static class PromptBuilder
             - Damage events only: event_total_damage includes blocked damage, event_unblocked_damage excludes it. event.actor is the dealer, event.target the recipient.
             - damage_given fires per hit per target, even if fully blocked. event_amount = event_total_damage.
             - damage_received: event_amount = event_unblocked_damage.
-            - block_gained: event_amount = positive Block gained. power_amount_changed: event_amount = nonzero signed change. Both target the recipient.
+            - block_gained: event_amount = positive Block gained. power_amount_changed: event_amount = nonzero signed change. Both target the recipient. For stacks lost use direction:decrease and {abs:{stat:"event_amount"}}. For gains use direction:increase.
             {{{{(mechanics.Osty ? "- summoned: event.actor = summoner, event_amount = summon amount." : "")}}}}
             {{{{(mechanics.Forge ? "- forged: event.target = player, event_amount = positive amount." : "")}}}}
             {{{{(mechanics.Stars ? "- stars_gained/stars_spent: event.target = player, event_amount = positive amount. stars_spent fires during payment. For a payoff after play use card_played with where.last_in_series=true and event_paid_stars > 0." : "")}}}}

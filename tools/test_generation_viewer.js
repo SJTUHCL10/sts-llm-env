@@ -189,3 +189,6 @@ async function testRunFilters() {
   console.log('PASS run grouping, defaults, combined filters, unknown runs, detail selection and refresh');
 }
 testRunFilters().catch(error => { console.error(error); process.exitCode = 1; });
+
+assert.equal(run(`numberText({abs:{mod:[-5,3]}})`),'|(-5 取余 3)|');
+assert.ok(run(`ruleText({trigger:{event:'power_amount_changed',where:{power:'stretch',direction:'decrease'}},effects:[{kind:'block',amount:1}]},'power')`).includes('每当你失去拉伸时'));

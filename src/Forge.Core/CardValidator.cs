@@ -2,7 +2,7 @@ namespace Forge.Core;
 
 public static class MechanicCatalog
 {
-    public const int ProtocolVersion = 11;
+    public const int ProtocolVersion = 12;
     public static readonly string[] Powers = ["strength", "dexterity", "weak", "vulnerable", "frail", "poison", "doom", "focus", "vigor", "thorns", "plating", "intangible", "artifact", "buffer", "aim", "stretch"];
     // Generation policy only: keep the full catalog for existing saved definitions.
     public static readonly string[] OstyPowers = ["strength", "weak", "poison", "doom", "vigor", "intangible", "artifact", "buffer"];
@@ -180,7 +180,8 @@ public static class CardValidator
     public static void ValidateNumber(NumberExpression expression, bool triggered = false, bool signed = true, int depth = 0, IReadOnlySet<string>? results = null)
     {
         Require(expression is not null && depth <= 6, "Expression nesting exceeds six.");
-        int choices = (expression.Value is not null ? 1 : 0) + (expression.Stat is not null ? 1 : 0) + (expression.Add is not null ? 1 : 0) + (expression.Sub is not null ? 1 : 0) + (expression.Mul is not null ? 1 : 0) + (expression.Div is not null ? 1 : 0);
+        int choices = (expression.Value is not null ? 1 : 0) + (expression.Stat is not null ? 1 : 0) + (expression.Add is not null ? 1 : 0) + (expression.Sub is not null ? 1 : 0) + (expression.Mul is not null ? 1 : 0) + (expression.Div is not null ? 1 : 0)
+            + (expression.Mod is not null ? 1 : 0) + (expression.Abs is not null ? 1 : 0);
         Require(choices == 1, "Numeric expression needs exactly one operation.");
         if (expression.Value is decimal value) Require((signed || value >= 0) && expression.Of is null && expression.Id is null, "Invalid literal.");
         else if (expression.Stat is { } stat)
@@ -201,10 +202,11 @@ public static class CardValidator
         else
         {
             Require(expression.Of is null && expression.Id is null, "Arithmetic cannot specify a subject.");
-            var children = expression.Add ?? expression.Sub ?? expression.Mul ?? expression.Div!;
-            Require(children.Length is >= 2 and <= 4 && (expression.Sub is null && expression.Div is null || children.Length == 2), "Invalid expression arity.");
+            var children = expression.Children;
+            if (expression.Abs is null)
+                Require(expression.Add is not null || expression.Mul is not null ? children.Length is >= 2 and <= 4 : children.Length == 2, "Invalid expression arity.");
             foreach (var child in children) ValidateNumber(child, triggered, true, depth + 1, results);
-            Require(expression.Div is null || expression.Div[1].Value != 0, "Division by zero.");
+            Require((expression.Div ?? expression.Mod)?[1].Value != 0, "Division or remainder by zero.");
         }
     }
     public static void ValidateCondition(EffectCondition? condition, bool triggered, int depth = 0, IReadOnlySet<string>? results = null)
@@ -232,7 +234,7 @@ public static class CardValidator
             if (n is null) return;
             if (n.Stat is "event_paid_energy" or "event_paid_stars") Require(RuleEvents.CarriesResources(rule.Trigger.Event), "Event resources require card_played.");
             if (n.Stat is "event_total_damage" or "event_unblocked_damage") Require(rule.Trigger.Event is RuleEvent.DamageGiven or RuleEvent.DamageReceived, "Damage facts require a damage event.");
-            foreach (var child in n.Add ?? n.Sub ?? n.Mul ?? n.Div ?? []) Number(child);
+            foreach (var child in n.Children) Number(child);
         }
         void Condition(EffectCondition? c)
         {

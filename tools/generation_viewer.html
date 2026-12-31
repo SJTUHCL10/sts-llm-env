@@ -263,6 +263,7 @@
         if ((value.stat === 'paid_energy' && cost.energy_x) || (value.stat === 'paid_stars' && cost.stars_x)) return 'X';
         if (value.stat === 'event_paid_energy') return '该牌消耗的能量';
         if (value.stat === 'event_paid_stars') return '该牌消耗的星数';
+        if (value.stat === 'event_amount') return '本次事件数值';
         if (value.stat === 'result_count') return '本次消耗的牌数';
         if (value.stat === 'melody_count') return '本回合的旋律种数';
         if (value.stat === 'melody') return '本回合'+textName(value.id)+'旋律（有为1，无为0）';
@@ -276,8 +277,9 @@
       }
       const factors = value.add?.length === 2 ? value.add[1]?.mul : null;
       if (factors?.length === 2 && factors.includes(-1)) return numberText({sub:[value.add[0],factors[factors[0] === -1 ? 1 : 0]]},cost);
-      const terms = value.add ?? value.sub ?? value.mul ?? value.div;
-      return Array.isArray(terms) ? '('+terms.map(term => numberText(term,cost)).join(value.add ? ' + ' : value.sub ? ' - ' : value.mul ? ' × ' : ' ÷ ')+')'+(value.div ? '向下取整' : '') : json(value);
+      if (value.abs != null) return '|'+numberText(value.abs,cost)+'|';
+      const terms = value.add ?? value.sub ?? value.mul ?? value.div ?? value.mod;
+      return Array.isArray(terms) ? '('+terms.map(term => numberText(term,cost)).join(value.add ? ' + ' : value.sub ? ' - ' : value.mul ? ' × ' : value.mod ? ' 取余 ' : ' ÷ ')+')' : json(value);
     }
     const paymentUnit = stat => ({event_paid_energy:'能量',event_paid_stars:'星'}[stat]);
     function requiredPayment(condition) {
@@ -376,6 +378,15 @@
       const verb = {turn_start:'在你的回合开始时',turn_end:'在你的回合结束时',card_played:'打出',card_drawn:'抽到',card_discarded:'丢弃',card_exhausted:'消耗',card_generated:'生成',damage_received:'受到伤害后',attack_completed:'攻击结算后',summoned:'召唤后',orb_channeled:'生成充能球后',orb_evoked:'激发充能球后'}[event] ?? event;
       const card = filterText(trigger.filter)+(trigger.filter?.id ? '' : '牌');
       let when = ['card_played','card_drawn','card_discarded','card_exhausted','card_generated'].includes(event) ? '每当你'+verb+'一张'+card : verb;
+      if (event === 'power_amount_changed') {
+        const w = trigger.where ?? {}, power = textName(w.power ?? '状态');
+        const who = id => ({self:'你',enemy:'敌人',osty:'奥斯提',self_or_osty:'你或奥斯提',any:'任意生物'})[id];
+        const gain = w.direction === 'increase', loss = w.direction === 'decrease';
+        when = '每当'+(w.actor
+          ? who(w.actor)+(gain ? '增加' : loss ? '减少' : '改变')+(w.target ? who(w.target)+'的' : '')+power+'层数'
+          : who(w.target ?? 'self')+(gain ? '获得'+power : loss ? '失去'+power : '的'+power+'层数改变'))+'时';
+        if (w.power_type) when += w.power_type === 'buff' ? '（仅限正面变化）' : '（仅限负面变化）';
+      }
       if (event === 'melody_gained') when = '每当你获得'+(trigger.where?.melody ? textName(trigger.where.melody) : '一种')+'旋律时';
       if (event === 'arrow_shot') when = '每当你发射一支箭矢时';
       if (event === 'arrow_impaled') when = '每当你用箭矢扎穿目标时';

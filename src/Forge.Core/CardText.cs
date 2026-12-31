@@ -31,7 +31,7 @@ public static class CardText
 
     private static bool UsesX(NumberExpression? number, CardCost? cost) => number is not null
         && (number.Stat == "paid_energy" && cost?.EnergyX == true || number.Stat == "paid_stars" && cost?.StarsX == true
-            || (number.Add ?? number.Sub ?? number.Mul ?? number.Div)?.Any(n => UsesX(n, cost)) == true);
+            || number.Children.Any(n => UsesX(n, cost)));
     public static string Number(NumberExpression? number, bool chinese, int fallback = 1, Func<string, string, string>? resource = null, CardCost? cost = null)
     {
         if (number is null) return fallback.ToString();
@@ -77,9 +77,11 @@ public static class CardText
         // Keep legacy programs intact while displaying their subtraction idiom naturally.
         if (number.Add is { Length: 2 } sum && NegativeFactor(sum[1]) is { } subtrahend)
             return Number(new() { Sub = [sum[0], subtrahend] }, chinese, resource: resource, cost: cost);
-        string op = number.Add is not null ? " + " : number.Sub is not null ? " - " : number.Mul is not null ? " × " : " ÷ ";
-        return "(" + string.Join(op, (number.Add ?? number.Sub ?? number.Mul ?? number.Div!).Select(n => Number(n, chinese, resource: resource, cost: cost))) + ")";
+        if (number.Abs is { } operand) return "|" + Number(operand, chinese, resource: resource, cost: cost) + "|";
+        return "(" + string.Join(Operator(number, chinese), number.Terms!.Select(n => Number(n, chinese, resource: resource, cost: cost))) + ")";
     }
+    private static string Operator(NumberExpression number, bool chinese) => number.Add is not null ? " + " : number.Sub is not null ? " - "
+        : number.Mul is not null ? " × " : number.Mod is not null ? chinese ? " 取余 " : " mod " : " ÷ ";
     private static NumberExpression? NegativeFactor(NumberExpression number) => number.Mul is { Length: 2 } factors
         ? factors[0].Value == -1 ? factors[1] : factors[1].Value == -1 ? factors[0] : null : null;
     // Compare corresponding expression nodes; keep unchanged terms plain in upgrade previews.
@@ -90,15 +92,15 @@ public static class CardText
             ? new() { Sub = [sum[0], subtrahend] } : expression;
         number = Normalize(number); baseline = Normalize(baseline);
         if (Wire.Encode(number) == Wire.Encode(baseline)) return Number(number, chinese, fallback, resource, cost);
-        string? Operator(NumberExpression? expression) => expression?.Add is not null ? " + " : expression?.Sub is not null ? " - "
-            : expression?.Mul is not null ? " × " : expression?.Div is not null ? " ÷ " : null;
-        var current = number?.Add ?? number?.Sub ?? number?.Mul ?? number?.Div;
-        var previous = baseline?.Add ?? baseline?.Sub ?? baseline?.Mul ?? baseline?.Div;
-        if (current is not null && previous is not null && current.Length == previous.Length && Operator(number) == Operator(baseline))
-            return "(" + string.Join(Operator(number), current.Select((term, i) => NumberUpgrade(term, previous[i], chinese, fallback, resource, cost))) + ")";
+        if (number?.Abs is { } operand && baseline?.Abs is { } oldOperand)
+            return "|" + NumberUpgrade(operand, oldOperand, chinese, fallback, resource, cost) + "|";
+        var current = number?.Terms;
+        var previous = baseline?.Terms;
+        if (current is not null && previous is not null && current.Length == previous.Length && Operator(number!, chinese) == Operator(baseline!, chinese))
+            return "(" + string.Join(Operator(number!, chinese), current.Select((term, i) => NumberUpgrade(term, previous[i], chinese, fallback, resource, cost))) + ")";
         // An added wrapper can retain the complete old expression as one of its terms.
         if (current is not null && current.Any(term => Wire.Encode(Normalize(term)) == Wire.Encode(baseline)))
-            return "(" + string.Join(Operator(number), current.Select(term => NumberUpgrade(term, baseline, chinese, fallback, resource, cost))) + ")";
+            return "(" + string.Join(Operator(number!, chinese), current.Select(term => NumberUpgrade(term, baseline, chinese, fallback, resource, cost))) + ")";
         // A changed operator/reference or a new subtree has no reliable leaf correspondence.
         return "[green]" + Number(number, chinese, fallback, resource, cost) + "[/green]";
     }
@@ -200,7 +202,7 @@ public static class CardText
         return string.Join("\n", lines);
     }
     private static bool ReadsStat(NumberExpression? number, string stat) => number is not null && (number.Stat == stat
-        || (number.Add ?? number.Sub ?? number.Mul ?? number.Div ?? []).Any(n => ReadsStat(n, stat)));
+        || number.Children.Any(n => ReadsStat(n, stat)));
     private static bool ReadsStat(EffectCondition condition, string stat) => ReadsStat(condition.Left, stat) || ReadsStat(condition.Right, stat)
         || (condition.All ?? condition.Any ?? []).Any(c => ReadsStat(c, stat)) || condition.Not is { } not && ReadsStat(not, stat);
     // Only share conditions across resource gains that cannot change their tested stat.
@@ -295,6 +297,13 @@ public static class CardText
                 : chinese ? "本次花费的" + resource("stars", "1") + "数量" : "the " + resource("stars", "1") + " spent",
             _ => chinese ? "本次事件数值" : "the event amount"
         };
+        if (rule.Trigger.Event == RuleEvent.PowerAmountChanged)
+        {
+            bool loss = rule.Trigger.Where?.Direction == "decrease";
+            text = text.Replace(chinese ? "|本次事件数值|" : "|the event amount|",
+                chinese ? loss ? "本次失去的层数" : "本次变化的层数" : loss ? "the stacks lost" : "the magnitude of the change", StringComparison.Ordinal);
+            if (rule.Trigger.Where?.Direction == "increase") eventAmount = chinese ? "本次增加的层数" : "the stacks gained";
+        }
         text = text.Replace(chinese ? "本次事件数值" : "the event amount", eventAmount, StringComparison.Ordinal);
         foreach (string role in new[] { "actor", "source", "target", "targets" })
         {
@@ -320,6 +329,21 @@ public static class CardText
             return "通过" + (owner.Length > 0 ? owner + "的" : "") + (card == "牌" ? "卡牌" : card);
         return " from " + (owner.Length > 0 ? Possessive(owner) + " " : "a ") + card;
     }
+    private static string DirectedChange(EventFilter w, string actor, string recipient, string power, bool chinese)
+    {
+        bool gain = w.Direction == "increase";
+        if (w.Actor is null)
+        {
+            if (w.Power is null)
+                return chinese ? $"每当{recipient}的状态层数{(gain ? "增加" : "减少")}时"
+                    : $"After {Possessive(recipient)} power stacks {(gain ? "increase" : "decrease")}";
+            string verb = gain ? "gain" : "lose";
+            return chinese ? $"每当{recipient}{(gain ? "获得" : "失去")}{power}时" : $"After {recipient} {EventVerb(verb, recipient)} {power}";
+        }
+        string change = gain ? "increase" : "decrease";
+        return chinese ? $"每当{actor}{(gain ? "增加" : "减少")}{(w.Target is null ? "" : recipient + "的")}{power}层数时"
+            : $"After {actor} {EventVerb(change, actor)} {(w.Target is null ? "" : Possessive(recipient) + " ")}{power} stacks";
+    }
     private static string EventWhen(EffectTrigger trigger, bool chinese, Func<string, string, string>? resource, string blockSource)
     {
         var w = trigger.Where;
@@ -339,7 +363,7 @@ public static class CardText
         if (chinese && w?.Power is "weak" or "vulnerable" or "frail" or "poison" or "doom" && w.PowerType is not null)
         {
             bool applied = w.PowerType == "debuff";
-            namedDebuffChange = w is { Target: not null, Actor: null }
+            namedDebuffChange = w.Actor is null
                 ? applied ? $"每当{recipient}获得{power}时" : $"每当{recipient}的{power}减少时"
                 : $"每当{actor}{(applied ? "给予" : "减少")}{(w.Target is null ? "" : applied ? recipient : recipient + "的")}{power}时";
         }
@@ -351,9 +375,11 @@ public static class CardText
                 : $"After {recipient} {(recipient == "you" || recipient == "you or Osty" ? "take" : "takes")} {damage}{(w?.Actor is null ? "" : " from " + actor)}",
             RuleEvent.BlockGained => chinese ? $"每当{EventRelation(w?.Actor ?? w?.Target ?? "self", true)}{blockSource}获得格挡时"
                 : $"After {EventRelation(w?.Actor ?? w?.Target ?? "self", false)} {EventVerb("gain", EventRelation(w?.Actor ?? w?.Target ?? "self", false))} Block{blockSource}",
+            RuleEvent.PowerAmountChanged when w?.Direction is "increase" or "decrease" =>
+                DirectedChange(w, actor, recipient, power, chinese),
             RuleEvent.PowerAmountChanged when namedDebuffChange is not null => namedDebuffChange,
-            RuleEvent.PowerAmountChanged => w is { Target: not null, Actor: null }
-                ? chinese ? w.PowerType is not null ? $"每当{recipient}的{powerChange}时" : $"每当{recipient}的{power}层数改变时" : $"After {Possessive(recipient)} {power} amount changes"
+            RuleEvent.PowerAmountChanged => w?.Actor is null
+                ? chinese ? w?.PowerType is not null ? $"每当{recipient}的{powerChange}时" : $"每当{recipient}的{power}层数改变时" : $"After {Possessive(recipient)} {power} amount changes"
                 : After(w?.PowerType is not null ? "使" + (w.Target is null ? "" : recipient + "的") + powerChange : "改变" + (w?.Target is null ? "" : recipient + "的") + power + "层数",
                     Verb("change") + " " + (w?.Target is null ? "a " : Possessive(recipient) + " ") + power + " amount"),
             RuleEvent.Summoned => After("召唤", Verb("summon")),
@@ -382,9 +408,9 @@ public static class CardText
         string? targetRelation = trigger.Event == RuleEvent.OrbEvoked ? null : w?.Target;
         string? relation = role switch
         {
-            "actor" => w?.Actor ?? (damage || trigger.Event == RuleEvent.PowerAmountChanged && w?.Target is not null ? null : block ? w?.Target ?? "self" : "self"),
+            "actor" => w?.Actor ?? (damage || trigger.Event == RuleEvent.PowerAmountChanged ? null : block ? w?.Target ?? "self" : "self"),
             "source" => w?.Source,
-            "target" => targetRelation ?? (received ? "self" : block ? w?.Actor ?? "self" : null),
+            "target" => targetRelation ?? (received || trigger.Event == RuleEvent.PowerAmountChanged && w?.Actor is null ? "self" : block ? w?.Actor ?? "self" : null),
             _ => null
         };
         if (relation is "self" or "osty") return EventRelation(relation, chinese);
@@ -432,7 +458,8 @@ public static class CardText
                 yield return chinese ? "由" + owner + cause + "引发" : "caused by " + owner + (owner.Length > 0 ? "" : w.SourceKind is "orb" or "other" ? "an " : "a ") + cause;
             if (w.SourceKind == "unknown") yield return chinese ? "具体来源未知" : "specific cause unknown";
         }
-        if (!chinese && w.PowerType is { } type) yield return type + " changes only";
+        if (w.PowerType is { } type && (!chinese || w.Direction is "increase" or "decrease"))
+            yield return chinese ? type == "buff" ? "仅限正面变化" : "仅限负面变化" : type + " changes only";
         if (w.Temporary is bool temporary) yield return chinese ? temporary ? "仅限临时能力" : "排除临时能力" : temporary ? "temporary powers only" : "excluding temporary powers";
         if (w.OwnTurn is bool own) yield return chinese ? own ? "仅在你的回合" : "仅在敌方回合" : own ? "during your turn" : "outside your turn";
         if (w.FromHandDraw is bool initial) yield return chinese ? initial ? "仅限回合初始抽牌" : "排除回合初始抽牌" : initial ? "initial turn draw only" : "excluding initial turn draw";

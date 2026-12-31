@@ -10,10 +10,12 @@ public static class EffectRules
         if (value.Add is { } add) return add.Aggregate(0m, (total, node) => checked(total + Evaluate(node, read)));
         if (value.Sub is { } sub) return checked(Evaluate(sub[0], read) - Evaluate(sub[1], read));
         if (value.Mul is { } mul) return mul.Aggregate(1m, (total, node) => checked(total * Evaluate(node, read)));
-        var div = value.Div ?? throw new FormatException("Invalid expression.");
-        decimal denominator = Evaluate(div[1], read);
+        if (value.Abs is { } operand) return Math.Abs(Evaluate(operand, read));
+        var operands = value.Div ?? value.Mod ?? throw new FormatException("Invalid expression.");
+        decimal denominator = Evaluate(operands[1], read);
         if (denominator == 0) throw new InvalidOperationException("Dynamic division by zero.");
-        return Evaluate(div[0], read) / denominator;
+        decimal numerator = Evaluate(operands[0], read);
+        return value.Mod is null ? numerator / denominator : numerator % denominator;
     }
     // Counts are discrete; rounding happens at their use site, after the complete expression.
     public static int Count(decimal value) => checked((int)decimal.Truncate(Math.Max(0, value)));

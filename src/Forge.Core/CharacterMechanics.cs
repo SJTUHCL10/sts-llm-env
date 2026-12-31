@@ -176,7 +176,7 @@ public sealed record CharacterMechanics(Mechanic Enabled = Mechanic.None)
         if (number is null) return;
         if (number.Of == "osty" && !Osty || number.Stat == "power" && !AllowsPower(number.Id!)
             || number.Stat is { } stat && !AllowsStat(stat)) Unavailable();
-        foreach (var child in number.Add ?? number.Sub ?? number.Mul ?? number.Div ?? []) CheckNumber(child);
+        foreach (var child in number.Children) CheckNumber(child);
     }
     private void CheckCondition(EffectCondition? condition)
     {

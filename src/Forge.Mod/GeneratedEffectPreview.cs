@@ -16,7 +16,7 @@ internal static class GeneratedEffectPreview
     internal static ValueProp BlockProps(bool triggered) => triggered ? ValueProp.Unpowered : ValueProp.Move;
     internal static ValueProp DamageProps(CardEffect effect) => effect.Kind == EffectKind.ShootArrow ? ValueProp.Move | ValueProp.FromArrow : ValueProp.Move;
     internal static bool NeedsActionResult(NumberExpression? number) => number is not null && (number.Stat == "result_count"
-        || (number.Add ?? number.Sub ?? number.Mul ?? number.Div)?.Any(NeedsActionResult) == true);
+        || number.Children.Any(NeedsActionResult));
     internal static decimal EnchantBlock(NeowGeneratedCard card, decimal amount)
     {
         if (card.Enchantment is { } enchantment) { amount += enchantment.EnchantBlockAdditive(amount); amount *= enchantment.EnchantBlockMultiplicative(amount); }

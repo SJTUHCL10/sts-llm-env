@@ -449,6 +449,20 @@ await Test("subtraction round trips, checks arithmetic and preserves character g
     var x = new NumberExpression { Sub = [new() { Stat = "paid_energy" }, 1] };
     Check(CardText.RenderEffect(new() { Kind = EffectKind.Draw, Amount = x }, true, "99", cost: new() { EnergyX = true }) == "抽(X - 1)张牌。");
 });
+await Test("abs and mod preserve decimal signs, validation, previews and upgrade terms", async () =>
+{
+    var expr = Wire.Decode<NumberExpression>("""{"abs":{"mod":[{"stat":"event_amount"},3]}}""");
+    CardValidator.ValidateNumber(expr, triggered: true);
+    Check(EffectRules.Evaluate(expr.Abs, _ => -7.5m) == -1.5m);
+    Check(EffectRules.Evaluate(Wire.Decode<NumberExpression>(Wire.Encode(expr)), _ => -7.5m) == 1.5m);
+    Check(CardText.Number(expr, true) == "|(本次事件数值 取余 3)|");
+    Check(CardText.NumberUpgrade(expr, new() { Abs = new() { Mod = [new() { Stat = "event_amount" }, 2] } }, false).Contains("mod [green]3[/green]"));
+    await Reject(() => CardValidator.ValidateNumber(expr));
+    foreach (var bad in new NumberExpression[] { new() { Mod = [1, 0] }, new() { Mod = [2] }, new() { Mod = [1, 2, 3] }, new() { Abs = 1, Stat = "hp" } })
+        await Reject(() => CardValidator.ValidateNumber(bad));
+    await Reject(() => Wire.Decode<NumberExpression>("""{"abs":[1]}"""));
+    Throws<InvalidOperationException>(() => EffectRules.Evaluate(new() { Mod = [2, new() { Stat = "block" }] }, _ => 0));
+});
 await Test("orb slots use gain and loss wording with signed highlighted previews", () =>
 {
     var effect = new CardEffect { Kind = EffectKind.OrbSlots, Amount = -1 };
@@ -2099,6 +2113,8 @@ await Test("new event mechanics obey character gates and appear in provider inst
     {
         string instructions = PromptBuilder.Build(config, context with { Run = JsonSerializer.SerializeToElement(new { character }) }).System;
         Check(instructions.Contains("actor=self (including damage_given"));
+        Check(instructions.Contains("power_amount_changed default to target=self") && instructions.Contains("direction?:increase|decrease|any"));
+        Check(instructions.Contains("{abs:number}") && instructions.Contains("{mod:[a,b]}") && !instructions.Contains("temporary?:"));
     }
 });
 await Test("event filters and source references render all meaningful restrictions", () =>
@@ -2190,6 +2206,25 @@ await Test("recipient-only power changes keep unknown appliers and card actors s
     Check(text.Contains("对首个受影响的生物造成等量于首个受影响的生物的当前生命值的伤害") && !text.Contains("该敌人"));
     return Task.CompletedTask;
 });
+await Test("power direction filters signed deltas independently of native buff classification", async () =>
+{
+    var filter = new EventFilter { Power = "stretch", Direction = "decrease", PowerType = "buff" };
+    var facts = new RuleEventFacts { Targets = ["self"], Power = "stretch", Amount = -3, PowerType = "buff" };
+    Check(RuleEvents.Matches(filter, facts) && !RuleEvents.Matches(filter, facts with { Amount = 3 }));
+    Check(RuleEvents.Matches(filter with { Direction = "any" }, facts));
+    Check(!RuleEvents.Matches(filter with { Direction = "increase" }, facts));
+    var trigger = new EffectTrigger { Event = RuleEvent.PowerAmountChanged, Where = filter };
+    RuleEvents.Validate(trigger);
+    await Reject(() => RuleEvents.Validate(trigger with { Where = new() { Direction = "up" } }));
+    await Reject(() => RuleEvents.Validate(new() { Event = RuleEvent.BlockGained, Where = new() { Direction = "increase" } }));
+    var rule = new CardRule { Trigger = trigger with { Where = filter with { PowerType = null } },
+        Effects = [new() { Kind = EffectKind.Block, Amount = new() { Abs = new() { Stat = "event_amount" } } }] };
+    Check(CardText.RenderRule(rule, true, combatIsImplicit: true).Contains("每当你失去拉伸时，获得等量于本次失去的层数的格挡。"));
+    Check(CardText.RenderRule(rule, false).Contains("you lose stretch"));
+    var gain = rule with { Trigger = trigger with { Where = new() { Direction = "increase", Power = "stretch" } } };
+    Check(CardText.RenderRule(gain, true).Contains("每当你获得拉伸时"));
+    Check(CardText.RenderRule(rule with { Trigger = trigger with { Where = null } }, true).Contains("每当你的状态层数改变时"));
+});
 await Test("power change polarity is part of the trigger and temporary durations stay with their effect", () =>
 {
     var rule = new CardRule
@@ -2203,7 +2238,7 @@ await Test("power change polarity is part of the trigger and temporary durations
         Trigger = new() { Event = RuleEvent.PowerAmountChanged, Where = new() { Power = "vulnerable", PowerType = "debuff" } },
         Effects = [new() { Kind = EffectKind.Block, Amount = 4 }]
     };
-    Check(CardText.RenderRule(vulnerable, true, combatIsImplicit: true) == "每当你给予易伤时，获得4点格挡。");
+    Check(CardText.RenderRule(vulnerable, true, combatIsImplicit: true) == "每当你获得易伤时，获得4点格挡。");
     foreach (string power in new[] { "weak", "vulnerable", "frail", "poison", "doom" })
     {
         var trigger = vulnerable.Trigger with { Where = new() { Power = power, PowerType = "debuff", Actor = "self", Target = "enemy" } };
@@ -2283,7 +2318,7 @@ await Test("Fool cards round trip with shared tags and both ordered shot payoff 
     Check(session.TryPrefetch(context with { Run = Wire.Decode<JsonElement>("""{"character":"FOOL"}""") }, DateTimeOffset.UtcNow));
     await session.WaitForPendingAsync();
     Check(published.Single().Tags!.SequenceEqual(["wah", "cho"]));
-    Check(ready.GetProperty("card_protocol").GetInt32() == 11
+    Check(ready.GetProperty("card_protocol").GetInt32() == 12
         && ready.GetProperty("card_texts")[0][1].GetString()!.Contains("伤害3次"));
 });
 await Test("random Shoot cards use the native short wording without hiding other constraints", () =>
@@ -2411,9 +2446,9 @@ await Test("v11 enemy references require aim even in nested conditions, selector
     var prompt = PromptBuilder.Build(config, context).System;
     Check(prompt.Contains("enemy_count") && prompt.Contains("of:enemy") && prompt.Contains("of:event.targets") && !prompt.Contains("event.subject"));
 });
-await Test("protocol eleven rejects previous pools and whole-attack events", async () =>
+await Test("protocol twelve rejects previous pools and whole-attack events", async () =>
 {
-    Check(MechanicCatalog.ProtocolVersion == 11);
+    Check(MechanicCatalog.ProtocolVersion == 12);
     string system = PromptBuilder.Build(config, context).System;
     Check(!system.Contains("attack_completed"));
     var necro = context with { Run = JsonSerializer.SerializeToElement(new { character = "NECROBINDER" }) };
@@ -2422,7 +2457,7 @@ await Test("protocol eleven rejects previous pools and whole-attack events", asy
     try { Wire.Decode<EffectTrigger>("{\"event\":\"attack_completed\"}"); throw new Exception("Removed event accepted."); }
     catch (JsonException) { }
     string directory = TestDirectory(), path = Path.Combine(directory, "pool.json");
-    foreach (int protocol in new[] { 7, 8, 9, 10 })
+    foreach (int protocol in new[] { 7, 8, 9, 10, 11 })
     {
         File.WriteAllText(path, Wire.Encode(new CandidatePoolSnapshot { CardProtocol = protocol, RunKey = "old" }));
         await Reject(() => new CandidatePool(path, "old", 10));

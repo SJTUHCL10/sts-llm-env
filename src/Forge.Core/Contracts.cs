@@ -55,7 +55,13 @@ public sealed record NumberExpression
     public NumberExpression[]? Mul { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NumberExpression[]? Div { get; init; }
-    internal bool UsesEnemy() => Of == "enemy" || (Add ?? Sub ?? Mul ?? Div)?.Any(n => n.UsesEnemy()) == true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NumberExpression? Abs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NumberExpression[]? Mod { get; init; }
+    internal NumberExpression[]? Terms => Add ?? Sub ?? Mul ?? Div ?? Mod;
+    internal NumberExpression[] Children => Terms ?? (Abs is null ? [] : [Abs]);
+    internal bool UsesEnemy() => Of == "enemy" || Children.Any(n => n.UsesEnemy());
     public static implicit operator NumberExpression(int value) => new() { Value = value };
     public static implicit operator NumberExpression(decimal value) => new() { Value = value };
 }
@@ -67,7 +73,8 @@ internal sealed class NumberExpressionConverter : JsonConverter<NumberExpression
         using var document = JsonDocument.ParseValue(ref reader);
         if (document.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("Expected decimal number or expression.");
         string? stat = null, of = null, id = null;
-        NumberExpression[]? add = null, sub = null, mul = null, div = null;
+        NumberExpression[]? add = null, sub = null, mul = null, div = null, mod = null;
+        NumberExpression? abs = null;
         var seen = new HashSet<string>();
         foreach (var p in document.RootElement.EnumerateObject())
         {
@@ -80,11 +87,13 @@ internal sealed class NumberExpressionConverter : JsonConverter<NumberExpression
                 case "add": add = p.Value.Deserialize<NumberExpression[]>(options); break;
                 case "sub": sub = p.Value.Deserialize<NumberExpression[]>(options); break;
                 case "mul": mul = p.Value.Deserialize<NumberExpression[]>(options); break;
+                case "abs": abs = p.Value.Deserialize<NumberExpression>(options) ?? throw new JsonException("Missing abs operand."); break;
+                case "mod": mod = p.Value.Deserialize<NumberExpression[]>(options) ?? throw new JsonException("Missing mod operands."); break;
                 case "div": div = p.Value.Deserialize<NumberExpression[]>(options); break;
                 default: throw new JsonException("Unknown expression field.");
             }
         }
-        return new() { Stat = stat, Of = of, Id = id, Add = add, Sub = sub, Mul = mul, Div = div };
+        return new() { Stat = stat, Of = of, Id = id, Add = add, Sub = sub, Mul = mul, Div = div, Abs = abs, Mod = mod };
     }
     public override void Write(Utf8JsonWriter writer, NumberExpression value, JsonSerializerOptions options)
     {
@@ -93,7 +102,8 @@ internal sealed class NumberExpressionConverter : JsonConverter<NumberExpression
         if (value.Stat is not null) writer.WriteString("stat", value.Stat);
         if (value.Of is not null) writer.WriteString("of", value.Of);
         if (value.Id is not null) writer.WriteString("id", value.Id);
-        foreach (var pair in new[] { ("add", value.Add), ("sub", value.Sub), ("mul", value.Mul), ("div", value.Div) })
+        if (value.Abs is not null) { writer.WritePropertyName("abs"); JsonSerializer.Serialize(writer, value.Abs, options); }
+        foreach (var pair in new[] { ("add", value.Add), ("sub", value.Sub), ("mul", value.Mul), ("div", value.Div), ("mod", value.Mod) })
             if (pair.Item2 is not null) { writer.WritePropertyName(pair.Item1); JsonSerializer.Serialize(writer, pair.Item2, options); }
         writer.WriteEndObject();
     }

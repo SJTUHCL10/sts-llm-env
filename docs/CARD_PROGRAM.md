@@ -1,6 +1,6 @@
-# 卡牌协议 v11
+# 卡牌协议 v12
 
-LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令执行，并从定义生成牌面文案。v11 支持读取指定敌人的属性、统计敌人数量和跨目标求和。候选池使用协议号 11。旧卡牌不迁移，尤其是受伤反击规则要把攻击者写为 `event.actor`。
+LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令执行，并从定义生成牌面文案。v12 新增能力变化方向筛选、绝对值和取余。候选池使用协议号 12。旧卡牌不迁移，尤其是受伤反击规则要把攻击者写为 `event.actor`。
 
 ## 两个完整形态
 
@@ -138,7 +138,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 {"op":"lt","left":{"stat":"hp"},"right":{"mul":[{"stat":"max_hp"},0.5]}}
 ```
 
-表达式为 decimal 字面量、stat、add、sub、mul、div 之一；add/mul 有 2～4 个操作数，sub/div 恰好两个。sub 表示减法；div 使用 decimal 普通除法，中间运算不转成整数，嵌套最多六层。字面分母不能为零；运行时零分母和 decimal 溢出会中止效果。decimal 精度是有限的，不是任意精度有理数。上述半血条件在 39/79 时成立、40/80 时不成立；mul 0.5 与 div 2 等价。旧的 add 与负数乘积仍显示为减法。
+表达式为 decimal 字面量、stat、add、sub、mul、div、abs、mod 之一；add/mul 有 2～4 个操作数，sub/div/mod 恰好两个。单目绝对值写作 `{"abs":{"stat":"event_amount"}}`。取余写作 `{"mod":[{"stat":"hand_size"},2]}`，保留小数，非零余数与被除数同号，除数为零时的处理同 div。sub 表示减法；div 使用 decimal 普通除法，中间运算不转成整数，嵌套最多六层。字面分母不能为零；运行时零分母和 decimal 溢出会中止效果。decimal 精度是有限的，不是任意精度有理数。上述半血条件在 39/79 时成立、40/80 时不成立；mul 0.5 与 div 2 等价。旧的 add 与负数乘积仍显示为减法。
 
 表达式的整数化发生在最终使用处：repeat、生成/复制/选牌 count、channel、forge、set_cost 向零截断，非负数量负值按零处理；orb_slots 保留符号后向零截断。伤害、格挡、生命、最大生命、金币、能量、星、状态层数和召唤量保留 decimal 进入原生命令，由游戏在最终状态变更时处理整数；正数抽牌量沿用原版向上取整（1.5 抽 2 张），预览一致。固定费用、过滤费用、options、turns、occurrence 和 limit 仍为整数。离散效果优先设计成整数量。
 
@@ -189,7 +189,7 @@ v6 直接替换旧 div 语义，旧候选池不迁移；读取已有卡牌时也
 | --- | --- | --- |
 | block_gained | AfterBlockGained，原生正数格挡增益量 | 自己获得格挡 |
 | damage_given | AfterDamageGiven，每段每目标，TotalDamage（含格挡） | 自己造成伤害；包含奥斯提须显式指定 where.actor |
-| power_amount_changed | AfterPowerAmountChanged，非零带符号变化量 | 自己施加的能力变化 |
+| power_amount_changed | AfterPowerAmountChanged，非零带符号变化量 | 自己身上的能力变化 |
 | forged | AfterForge，正数原生铸造量 | 自己铸造 |
 | stars_gained | AfterStarsGained，正数原生获得量 | 自己获得星 |
 | stars_spent | AfterStarsSpent，正数原生支出量，付款期间、出牌前 | 自己花费星 |
@@ -206,17 +206,18 @@ v6 直接替换旧 div 语义，旧候选池不迁移；读取已有卡牌时也
 | source_kind | card/power/relic/orb/other/unknown，原生暴露的来源模型类别；未知不表示没有原因 |
 | own_turn | true 仅己方回合，false 仅非己方回合；不等同于 lifetime:turn |
 | attack | 原生 powered attack 性质，只用于 damage_given/damage_received；不是按来源卡的 type 猜测 |
+| direction | 仅 power_amount_changed，increase 匹配正值，decrease 匹配负值，any（默认）匹配所有非零变化。event_amount 始终带符号。 |
 | power / power_type / temporary | 仅 power_amount_changed；power 为能力别名，power_type 为 buff/debuff，temporary 筛选 ITemporaryPower；按本次带符号变化判断正负面，减力量可以是 debuff |
 | orb | 仅两个球事件；lightning/frost/dark/plasma/glass |
 | from_hand_draw | 仅 card_drawn；true 为回合初始抽牌，false 排除初始抽牌 |
 | caused_by_ethereal | 仅 card_exhausted，是否由虚无造成 |
 | auto_play / last_in_series | 仅 card_played，是否自动打出／连打系列最后一次 |
 
-显式 actor 可扩大默认执行者范围。damage_received/block_gained 的 target 可扩大默认受影响者范围；power_amount_changed 的 target 可观察指定对象接收的变化，即使 applier 未知。其余情况沿用默认范围。例如只写 own_turn 并不会将“自己造成伤害”扩大为“所有生物造成伤害”。多目标事件的 target 筛选表示任一目标匹配，event.targets 仍保留完整目标集合，不将其裁剪。turn_start/turn_end 的对象和阶段固定，不使用 where。原生星回调不提供来源卡、模型或来源生物，不能使用来源筛选；其他回调的未知来源也不会猜成卡牌、能力或遗物。
+显式 actor 可扩大默认执行者范围。damage_received/block_gained 的 target 可扩大默认受影响者范围；power_amount_changed 仅在 actor 和 target 都省略时默认 target=self。显式给出任一字段后只按指定关系筛选。只写 actor=self 可监听自己施加给任意对象的变化。只写 target=self 可匹配无施加者的自动消耗，actor=any 要求施加者已知。其余情况沿用默认范围。例如只写 own_turn 并不会将“自己造成伤害”扩大为“所有生物造成伤害”。多目标事件的 target 筛选表示任一目标匹配，event.targets 仍保留完整目标集合，不将其裁剪。turn_start/turn_end 的对象和阶段固定，不使用 where。原生星回调不提供来源卡、模型或来源生物，不能使用来源筛选；其他回调的未知来源也不会猜成卡牌、能力或遗物。
 
 ```json
 {
-  "trigger":{"event":"power_amount_changed","where":{"actor":"self","target":"enemy","power_type":"debuff","temporary":false}},
+  "trigger":{"event":"power_amount_changed","where":{"actor":"self","target":"enemy","power_type":"debuff"}},
   "effects":[{"kind":"damage","target":"event.target","amount":4}]
 }
 ```
