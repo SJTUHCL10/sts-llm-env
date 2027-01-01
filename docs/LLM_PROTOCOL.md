@@ -38,7 +38,7 @@ combat.encounter.type 使用 monster/elite/boss；source 为 map/event。事件�
 
 ### 机制背景与未来构筑
 
-`CharacterMechanics.Resolve` 根据本局[机制模式](CONFIGURATION.md#机制模式)、角色、棱彩宝石和永久牌组中的原生牌确定[15 组机制](MECHANIC_COVERAGE.md#角色机制解锁)。system 的 `GAME MECHANICS BACKGROUND`、动作、别名、费用、筛选、事件及数值表达式随各组独立变化。生成结果按相同规则校验。角色背景和敌人机制摘要集中在 `GameKnowledge.cs`。
+`CharacterMechanics.Resolve` 根据本局[机制模式](CONFIGURATION.md#机制模式)、角色、棱彩宝石和永久牌组中的原生牌确定[16 组机制](MECHANIC_COVERAGE.md#角色机制解锁)。system 的 `GAME MECHANICS BACKGROUND`、动作、别名、费用、筛选、事件及数值表达式随各组独立变化。生成结果按相同规则校验。角色背景和敌人机制摘要集中在 `GameKnowledge.cs`。
 
 为缓解只详细介绍新机制带来的选型偏向，所有角色并列提供通用机制背景：伤害/格挡、力量/敏捷、虚弱/易伤/脆弱、抽牌/能量、弃牌/消耗/保留，以及生命/金币的取舍；猎人的小刀、毒、弃牌与防御协同同奇巧并列。system 明确说明介绍篇幅不代表推荐权重，传统与新机制地位相同，按牌组/遗物支持、当前需求、成本和历史设计选择，允许简单有效的卡，也不设置机制配额。这是提示词层面的缓解，不能保证真实模型的分布；需比较多次生成的机制分布和实际可用性。
 

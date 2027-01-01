@@ -251,7 +251,7 @@
     const textNames = {...types,...kinds, frail:'脆弱',doom:'灾厄',focus:'集中',vigor:'活力',thorns:'荆棘',plating:'覆甲',intangible:'无实体',artifact:'人工制品',buffer:'缓冲',
       soul:'灵魂',shiv:'小刀',wound:'伤口',dazed:'晕眩',burn:'灼伤',void:'虚空',slimed:'黏液',fuel:'燃料',debris:'碎屑',minion_strike:'仆从打击',minion_sacrifice:'仆从捐躯',minion_dive:'仆从俯冲',sovereign_blade:'君王之剑',
       lightning:'闪电',frost:'冰霜',dark:'黑暗',plasma:'等离子',glass:'玻璃',random:'随机',hp:'生命',max_hp:'最大生命',gold:'金币',hand_size:'手牌数',draw_size:'抽牌堆牌数',discard_size:'弃牌堆牌数',exhaust_size:'消耗堆牌数',orb_count:'充能球数',orb_capacity:'充能球栏位数',event_amount:'事件数值',damage_dealt:'上次攻击实际伤害',status:'状态',curse:'诅咒',sly:'奇巧',
-      aim:'瞄准',stretch:'拉伸',joy:'喜悦',sadness:'悲伤',wah:'哇',cho:'啾',ki:'叽',strike:'打击',defend:'防御',minion:'仆从',osty_attack:'奥斯提攻击',shoot:'发射',
+      aim:'瞄准',stretch:'拉伸',joy:'喜悦',sadness:'悲伤',wah:'哇',cho:'啾',ki:'叽',strike:'打击',defend:'防御',minion:'仆从',tarot:'塔罗',osty_attack:'奥斯提攻击',shoot:'发射',
       enemy_count:'敌人数量',event_target_count:'本次影响的生物数量',arrow_capacity:'箭位数',arrows_available:'可用箭矢数',impaled_arrows:'身上的箭矢数'};
     const textName = id => textNames[id] ?? id;
     const powerUnit = id => ['strength','dexterity','focus','vigor','thorns','plating','aim','stretch'].includes(id) ? '点' : '层';
@@ -309,11 +309,10 @@
     function effectText(effect,cost={}) {
       const n = numberText(effect.amount,cost), target = targetText(effect.target ?? (['evoke','orb_passive'].includes(effect.kind) ? 'first_orb' : null),cost), self = effect.target == null || effect.target === 'self';
       const card = effect.card ?? {};
-      let source = card.id ? textName(card.id) : filterText(card.filter,card.pool === 'colorless' ? '无色' : '本角色');
-      if (card.pool) source += '牌';
-      if (card.pick === 'random' && card.pool === 'character' && card.filter?.tag === 'shoot'
-          && Object.entries(card.filter).every(([key,value]) => key === 'tag' || value == null)) source = '随机的发射牌';
-      else if (card.pick === 'random') source = '随机'+source;
+      const pool = card.pool === 'colorless' ? '无色' : !card.pool && card.filter?.tag ? '' : '本角色';
+      const tagOnly = card.filter?.tag && Object.entries(card.filter).every(([key,value]) => key === 'tag' || value == null);
+      let source = card.id ? textName(card.id) : (tagOnly ? pool+textName(card.filter.tag) : filterText(card.filter,pool))+'牌';
+      if (card.pick === 'random') source = '随机'+source;
       if (card.upgraded) source += '+';
       if (card.pick === 'choose') source = '从'+(card.options ?? 3)+'张随机'+source+'中选择1张';
       const destination = effect.to ? '你的'+pileText(effect.to)+(effect.to === 'draw' ? ({bottom:'底部',random:'随机位置'}[effect.position] ?? '顶部') : '') : '';

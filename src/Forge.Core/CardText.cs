@@ -11,7 +11,7 @@ public static class CardText
         ["soul"]="灵魂", ["shiv"]="小刀", ["wound"]="伤口", ["dazed"]="晕眩", ["burn"]="灼伤", ["void"]="虚空", ["slimed"]="黏液", ["fuel"]="燃料", ["debris"]="碎屑", ["minion_strike"]="仆从打击", ["minion_sacrifice"]="仆从捐躯", ["minion_dive"]="仆从俯冲", ["sovereign_blade"]="君王之剑",
         ["lightning"]="闪电", ["frost"]="冰霜", ["dark"]="黑暗", ["plasma"]="等离子", ["glass"]="玻璃", ["random"]="随机",
         ["aim"]="瞄准", ["stretch"]="拉伸", ["joy"]="喜悦", ["sadness"]="悲伤",
-        ["strike"]="打击", ["defend"]="防御", ["minion"]="仆从", ["osty_attack"]="奥斯提攻击",
+        ["strike"]="打击", ["defend"]="防御", ["minion"]="仆从", ["tarot"]="塔罗", ["osty_attack"]="奥斯提攻击",
         ["wah"]="哇", ["cho"]="啾", ["ki"]="叽", ["shoot"]="发射",
         ["melody_count"]="持有的旋律种数", ["arrow_capacity"]="箭位数", ["arrows_available"]="可用箭矢数", ["impaled_arrows"]="身上的箭矢数",
         ["hp"]="当前生命值", ["max_hp"]="最大生命值", ["gold"]="金币", ["block"]="格挡", ["energy"]="能量", ["stars"]="星", ["hand_size"]="手牌数", ["draw_size"]="抽牌堆牌数", ["discard_size"]="弃牌堆牌数", ["exhaust_size"]="消耗堆牌数", ["orb_count"]="充能球数", ["orb_capacity"]="充能球栏位数", ["paid_energy"]="本次消耗能量", ["paid_stars"]="本次消耗星", ["event_amount"]="本次事件数值", ["damage_dealt"]="攻击造成的伤害",
@@ -481,13 +481,21 @@ public static class CardText
         string quantity = ChineseQuantity(n);
         var actionTarget = e.Target ?? (e.Kind is EffectKind.Evoke or EffectKind.OrbPassive ? (EffectTarget)"first_orb" : null);
         string target = Target(actionTarget, chinese, resource, cost, (value, fallback) => Quantity("target_count", value, fallback));
-        string source = e.Card?.Id is { } id ? Name(id, chinese) : Filter(e.Card?.Filter, chinese, resource,
-            e.Card?.Pool == "colorless" ? chinese ? "无色" : "Colorless " : chinese ? "本角色" : "character ");
-        if (e.Card?.Pool is not null) source += chinese ? "牌" : "cards";
-        if (chinese && e.Card is { Pool: "character", Pick: SelectionMode.Random }
-            && e.Card.Filter == new CardFilter { Tag = "shoot" })
-            source = "随机的发射牌";
-        else if (e.Card?.Pick == SelectionMode.Random) source = (chinese ? "随机" : "random ") + source;
+        string source = "";
+        if (e.Card?.Id is { } id) source = Name(id, chinese);
+        else if (e.Card is { } card)
+        {
+            string pool = card.Pool switch
+            {
+                "colorless" => chinese ? "无色" : "Colorless ",
+                null when card.Filter?.Tag is not null => "",
+                _ => chinese ? "本角色" : "character "
+            };
+            source = card.Filter?.Tag is { } tag && card.Filter == new CardFilter { Tag = tag }
+                ? pool + Name(tag, chinese) + (chinese ? "牌" : " cards")
+                : Filter(card.Filter, chinese, resource, pool) + (chinese ? "牌" : "cards");
+            if (card.Pick == SelectionMode.Random) source = (chinese ? "随机" : "random ") + source;
+        }
         if (e.Card?.Upgraded == true) source += "+";
         if (highlightUpgrade && e.Card?.Upgraded == true && upgradeBaseline?.Card?.Upgraded != true)
             source = "[green]" + source + "[/green]";

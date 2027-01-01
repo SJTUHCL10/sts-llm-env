@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Combat.History.Entries;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
@@ -100,6 +101,38 @@ static class Smoke
         }
         finally { runtime.StopRun(); if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         Console.WriteLine("PASS native menu hooks and run settings across save, reload, external edits and invalid configuration");
+    }
+
+    private static void CheckTaggedSources(Player owner)
+    {
+        CardModel[] Find(string? tag, string? pool = null, string? type = null) =>
+            GeneratedEffectExecutor.Candidates(owner, new() { Pool = pool, Pick = SelectionMode.Random, Filter = new() { Tag = tag, Type = type } });
+        Check(Find(null).Select(c => c.Id).SequenceEqual(Find(null, "character").Select(c => c.Id)));
+        Check(Find(null).Length > 0 && Find(null).All(c => c.Pool == owner.Character.CardPool));
+        foreach (string tag in new[] { "strike", "defend" })
+        {
+            var cards = Find(tag);
+            Check(cards.Select(c => c.Pool).Distinct().Count() > 1 && cards.DistinctBy(c => c.Id).Count() == cards.Length);
+            Check(Find(tag, "character").All(c => c.Pool == owner.Character.CardPool));
+        }
+        Check(Find("strike", "colorless").Length > 0 && Find("strike", "colorless").All(c => c.Pool.IsColorless));
+        Check(Find("shoot").Any(c => c.Id.Entry == "TWIN_SHOT") && Find("shoot", "character").Length == 0);
+        Check(Find("osty_attack").Length > 0 && Find("shiv").Any(c => c.Id.Entry == "SHIV"));
+        Check(Find("minion").Length == 3 && Find("minion", type: "attack").Length == 2);
+        var tarot = Find("tarot");
+        Check(tarot.Length == 22 && tarot.Select(c => c.Id).ToHashSet().SetEquals(TarotCards.All.Select(c => c.Id)));
+        Check(tarot.All(c => NativeMechanics.FilterTags(c).Contains("tarot")));
+        var rng = owner.RunState.Rng.CombatCardGeneration;
+        foreach (string tag in new[] { "shoot", "minion", "tarot" })
+        {
+            var candidates = Find(tag);
+            var generated = CardFactory.GetForCombat(owner, candidates, 1, rng).Single();
+            Check(generated.Owner == owner && NativeMechanics.Matches(generated, new() { Tag = tag }));
+            var choices = CardFactory.GetDistinctForCombat(owner, candidates, 3, rng).ToArray();
+            Check(choices.Length == 3 && choices.All(c => NativeMechanics.Matches(c, new() { Tag = tag })));
+        }
+        Check(!NativeMechanics.Matches(NativeMechanics.Card("shiv"), new() { Tag = "tarot" }));
+        Console.WriteLine("PASS cross-character tags, explicit pools, Minions and native Tarot membership");
     }
 
     private static void CheckNativeCardMechanics()
@@ -649,6 +682,7 @@ static class Smoke
             Console.WriteLine("PASS signed orb-slot wording and subtraction preview survive upgrade and native serialization");
             Console.WriteLine("PASS expression preview includes payment/Strength/Weak/Vulnerable without mutating state or base values");
             Console.WriteLine("PASS X-energy/X-star descriptions retain symbols in hand/draw piles and through upgrade/save/load");
+            CheckTaggedSources(owner);
             CheckBlockContracts(card, owner, guard);
             CheckTextContracts();
             CheckFormulaUpgradeContracts(owner);

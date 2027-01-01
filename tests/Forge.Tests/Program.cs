@@ -1165,6 +1165,62 @@ await Test("environment key overrides configured key", () =>
     finally { Environment.SetEnvironmentVariable(envName, null); }
     return Task.CompletedTask;
 });
+await Test("provider strips only exact base form copies and preserves upgrade differences", async () =>
+{
+    async Task<CardBatch> Generate(string json)
+    {
+        using var client = new HttpClient(new FakeHandler((_, _) => Task.FromResult(Response(json))));
+        return await new OpenAiCardGenerator(client, new()).GenerateAsync(new("s", "u"), default);
+    }
+    var batch = new CardBatch { Cards = [complex, valid] };
+    var json = System.Text.Json.Nodes.JsonNode.Parse(Wire.Encode(batch))!;
+    var first = json["cards"]![0]!;
+    var basis = first["forms"]![0]!;
+    foreach (var field in new[] { "cost", "effects", "keywords", "rules" })
+        first[field] = basis[field]!.DeepClone();
+    Check(Wire.Encode(await Generate(json.ToJsonString())) == Wire.Encode(batch));
+    Throws<JsonException>(() => Wire.Decode<CardBatch>(json.ToJsonString()));
+    first["cost"]!["energy"] = 0;
+    await RejectAsync(() => Generate(json.ToJsonString()));
+    first["cost"] = basis["cost"]!.DeepClone();
+    first["unknown"] = true;
+    await RejectAsync(() => Generate(json.ToJsonString()));
+    first.AsObject().Remove("unknown");
+    basis.AsObject().Remove("cost");
+    await RejectAsync(() => Generate(json.ToJsonString()));
+});
+await Test("inferred Osty tags must agree with both forms and enabled mechanics", async () =>
+{
+    var osty = new CharacterMechanics(Mechanic.Osty);
+    var echo = valid with { Tags = ["strike", "osty_attack"], Forms = valid.Forms.Select(f =>
+        f with { Effects = [new() { Kind = EffectKind.Damage, Actor = "osty", Target = "enemy", Amount = 3 }] }).ToArray() };
+    var clean = osty.ValidateGenerated(echo);
+    Check(clean.Tags!.SequenceEqual(["strike"]) && clean.EffectiveTags.Contains("osty_attack"));
+    await Reject(() => osty.ValidateGenerated(echo with { Tags = ["osty_attack", "osty_attack"] }));
+    await Reject(() => osty.ValidateGenerated(echo with { Forms = [echo.Forms[0], valid.Forms[1]] }));
+    await Reject(() => osty.ValidateGenerated(valid with { Tags = ["osty_attack"] }));
+    await Reject(() => new CharacterMechanics().ValidateGenerated(echo));
+});
+await Test("implicit sources distinguish tags from current character and gate Tarot", async () =>
+{
+    var tarot = new CardSource { Pick = SelectionMode.Random, Filter = new() { Tag = "tarot" } };
+    CardEffect Create(CardSource source) => new() { Kind = EffectKind.CreateCard, Card = source, To = CardPileName.Hand };
+    CardDefinition Make(CardSource source) => valid with { Type = ForgeCardType.Skill,
+        Forms = valid.Forms.Select(f => f with { Effects = [Create(source)] }).ToArray() };
+    var mechanics = CharacterMechanics.FromRun(JsonSerializer.SerializeToElement(new { deck = new[] { new { id = "MYTHIC_FORM" } } }));
+    Check(mechanics.Tarot && !mechanics.Archery);
+    mechanics.ValidateGenerated(Make(tarot));
+    mechanics.ValidateGenerated(Make(tarot with { Filter = null }));
+    Check(CardText.RenderEffect(Create(tarot), true).Contains("随机塔罗牌"));
+    Check(CardText.RenderEffect(Create(tarot with { Filter = null }), true).Contains("随机本角色牌"));
+    Check(CardText.RenderEffect(Create(tarot with { Filter = new() { Tag = "minion" } }), true).Contains("随机仆从牌"));
+    await Reject(() => new CharacterMechanics().ValidateGenerated(Make(tarot)));
+    await Reject(() => mechanics.ValidateGenerated(valid with { Tags = ["tarot"] }));
+    await Reject(() => CardValidator.Validate(Make(tarot with { Pick = null })));
+    await Reject(() => CardValidator.Validate(Make(tarot with { Pool = "character" })));
+    await Reject(() => CardValidator.Validate(Make(tarot with { Pool = "colorless", Filter = new() { Tag = "minion" } })));
+    await Reject(() => CardValidator.Validate(Make(new() { Id = "shiv", Pool = "character" })));
+});
 await Test("fenced JSON accepted", async () =>
 {
     using var client = new HttpClient(new FakeHandler((_, _) => Task.FromResult(Response("```json\n" + Wire.Encode(new CardBatch { Cards = [valid] }) + "\n```"))));
@@ -2343,10 +2399,10 @@ await Test("random Shoot cards use the native short wording without hiding other
 {
     var source = new CardSource { Pool = "character", Pick = SelectionMode.Random, Filter = new() { Tag = "shoot" } };
     string Render(CardSource card) => CardText.RenderEffect(new() { Kind = EffectKind.Transform, Target = "selected:chosen", Card = card }, true);
-    Check(Render(source).Contains("变化为随机的发射牌。"));
-    Check(Render(source with { Upgraded = true }).Contains("随机的发射牌+"));
+    Check(Render(source).Contains("变化为随机本角色发射牌。"));
+    Check(Render(source with { Upgraded = true }).Contains("随机本角色发射牌+"));
     Check(Render(source with { Filter = new() { Tag = "shoot", Rarity = ForgeRarity.Rare } }).Contains("稀有本角色牌"));
-    Check(Render(source with { Pool = "colorless" }).Contains("无色牌"));
+    Check(Render(source with { Pool = "colorless" }).Contains("无色发射牌"));
     return Task.CompletedTask;
 });
 await Test("melody design guidance and fatal shot follow-ups match the available actions", () =>

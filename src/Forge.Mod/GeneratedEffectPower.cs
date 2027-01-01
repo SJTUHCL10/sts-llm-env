@@ -255,7 +255,7 @@ internal static class GeneratedEventFacts
     internal static void Capture(CombatHistoryEntry entry)
     {
         var card = new[] { RuleEvent.CardPlayed, RuleEvent.CardDrawn, RuleEvent.CardDiscarded, RuleEvent.CardExhausted, RuleEvent.CardGenerated }.Select(type => EventCard(entry, type)).FirstOrDefault(c => c is not null);
-        if (card is not null) Saved.GetValue(entry, _ => new(card.Id, card.Type, card.Rarity, card.EnergyCost.CostsX ? -1 : card.EnergyCost.GetWithModifiers(CostModifiers.All), card.IsUpgraded, card.Keywords.ToArray(), card.Tags.Select(NativeMechanics.TagId).ToArray()));
+        if (card is not null) Saved.GetValue(entry, _ => new(card.Id, card.Type, card.Rarity, card.EnergyCost.CostsX ? -1 : card.EnergyCost.GetWithModifiers(CostModifiers.All), card.IsUpgraded, card.Keywords.ToArray(), NativeMechanics.FilterTags(card).ToArray()));
     }
     internal static int Ordinal(EffectTrigger trigger, Creature owner, ICombatState combat)
     {

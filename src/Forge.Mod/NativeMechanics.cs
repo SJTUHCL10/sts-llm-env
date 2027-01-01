@@ -17,7 +17,14 @@ internal static class NativeMechanics
     internal static Task Evoke(PlayerChoiceContext choice, Player player, OrbModel orb, bool remove) => EvokeCommand(choice, player, orb, remove);
     internal static readonly (string Id, CardTag Tag)[] Melodies = [("wah", CardTag.Wah), ("cho", CardTag.Cho), ("ki", CardTag.Ki)];
     internal static string TagId(CardTag tag) => System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(tag.ToString());
-    internal static CardTag Tag(string id) => MechanicCatalog.FilterTags.Contains(id)
+    private static readonly Lazy<HashSet<ModelId>> TarotIds = new(() => TarotCards.All.Select(card => card.Id).ToHashSet());
+    internal static IEnumerable<string> FilterTags(CardModel card)
+    {
+        foreach (var tag in card.Tags) yield return TagId(tag);
+        if (TarotIds.Value.Contains(card.Id)) yield return "tarot";
+    }
+
+    internal static CardTag Tag(string id) => id != "tarot" && MechanicCatalog.FilterTags.Contains(id)
         ? Enum.Parse<CardTag>(id.Replace("_", ""), ignoreCase: true) : throw new FormatException("Unknown card tag.");
     internal static int ImpaledArrows(Creature? target, Player owner) => target?.GetPowerInstances<ImpaledPower>()
         .Where(power => power.Applier == owner.Creature).Sum(power => power.Arrows.Count) ?? 0;
@@ -44,7 +51,7 @@ internal static class NativeMechanics
         && (filter.Cost is null || !card.EnergyCost.CostsX && card.EnergyCost.GetWithModifiers(CostModifiers.All) == filter.Cost)
         && (filter.MinCost is null || !card.EnergyCost.CostsX && card.EnergyCost.GetWithModifiers(CostModifiers.All) >= filter.MinCost)
         && (filter.MaxCost is null || !card.EnergyCost.CostsX && card.EnergyCost.GetWithModifiers(CostModifiers.All) <= filter.MaxCost)
-        && (filter.Tag is null || card.Tags.Contains(Tag(filter.Tag)))
+        && (filter.Tag is null || (filter.Tag == "tarot" ? TarotIds.Value.Contains(card.Id) : card.Tags.Contains(Tag(filter.Tag))))
         && (filter.Upgraded is null || card.IsUpgraded == filter.Upgraded)
         && (filter.Keyword is null || card.Keywords.Contains(NeowGeneratedCard.NativeKeyword(filter.Keyword.Value)));
     internal static Task Channel(PlayerChoiceContext choice, Player player, string orb) => orb switch

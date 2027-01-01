@@ -75,6 +75,7 @@ internal static class NativeCardMechanics
             "OPTIMISM", "PUNCH_OF_JOY", "RUMMAGE", "SADNESS", "SELF_DEPRECATE", "SORROWFUL_STRIKE", "VITRIOL");
         Add(Mechanic.Stretch,
             "BLOSSOM_SHOT", "BOUNCE", "CHO_KI", "DEEP_STRETCH", "ENRAPTURE", "HIDDEN_ROOTS", "YOGA");
+        Add(Mechanic.Tarot, "MYTHIC_FORM");
         Add(Mechanic.Archery,
             "ARCHERY", "ARROW_STAB", "BLOSSOM_SHOT", "BLOT_OUT_THE_SKY", "BOW_SMACK", "BRACE", "CHO_FIRM",
             "CHO_READY", "COVERING_FIRE", "DISLIKE_YOU", "DIVINE_SHOT", "EPIC_RETRIEVAL", "EXPLOSIVE_ARROWS",
@@ -104,6 +105,7 @@ internal static class NativeCardMechanics
                         "minion" or "Minion" => Mechanic.Generation,
                         "osty_attack" or "OstyAttack" => Mechanic.Osty,
                         "wah" or "cho" or "ki" or "Wah" or "Cho" or "Ki" => Mechanic.Melodies,
+                        "tarot" => Mechanic.Tarot,
                         "shoot" or "Shoot" => Mechanic.Archery,
                         _ => Mechanic.None
                     };

@@ -10,7 +10,7 @@ public static class MechanicCatalog
     public static readonly string[] Orbs = ["lightning", "frost", "dark", "plasma", "glass", "random"];
     public static readonly string[] Melodies = ["wah", "cho", "ki"];
     public static readonly string[] DeclaredTags = ["strike", "defend", "shiv", "minion", ..Melodies];
-    public static readonly string[] FilterTags = [..DeclaredTags, "shoot", "osty_attack"];
+    public static readonly string[] FilterTags = [..DeclaredTags, "shoot", "osty_attack", "tarot"];
     public static readonly string[] Stats = ["hp", "max_hp", "gold", "enemy_count", "block", "power", "energy", "stars", "hand_size", "draw_size", "discard_size", "exhaust_size", "orb_count", "orb_capacity", "paid_energy", "paid_stars", "event_amount", "damage_dealt", "event_total_damage", "event_unblocked_damage", "event_paid_energy", "event_paid_stars", "event_target_count", "melody_count", "melody", "arrow_capacity", "arrows_available", "impaled_arrows", "result_count"];
 }
 
@@ -167,14 +167,16 @@ public static class CardValidator
     }
     private static void ValidateSource(CardSource? source)
     {
-        Require(source is not null && (source.Id is not null) != (source.Pool is not null), "Card source needs exactly one ID or pool.");
-        if (source.Id is not null) Require(MechanicCatalog.Cards.Contains(source.Id) && source.Pick is null && source.Filter is null && source.Options is null
+        Require(source is not null, "Missing card source.");
+        if (source.Id is not null) Require(source.Pool is null && MechanicCatalog.Cards.Contains(source.Id) && source.Pick is null && source.Filter is null && source.Options is null
             && (source.Id != "sadness" || source.Upgraded != true), "Invalid fixed card source.");
         else
         {
-            Require(source.Pool is "character" or "colorless" && source.Pick is SelectionMode.Random or SelectionMode.Choose, "Invalid source pool/selection.");
+            Require(source.Pool is null or "character" or "colorless" && source.Pick is SelectionMode.Random or SelectionMode.Choose, "Invalid source pool/selection.");
             Require(source.Options is null || source.Pick == SelectionMode.Choose && source.Options is >= 1 and <= 10, "Invalid discovery options.");
             ValidateFilter(source.Filter);
+            Require(source.Pool is null || source.Filter?.Tag is not ("minion" or "tarot"),
+                "Minions and Tarot cards require an omitted pool.");
         }
     }
     public static void ValidateNumber(NumberExpression expression, bool triggered = false, bool signed = true, int depth = 0, IReadOnlySet<string>? results = null)

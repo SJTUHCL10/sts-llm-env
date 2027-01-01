@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Forge.Core;
 
@@ -72,12 +73,28 @@ public sealed class OpenAiCardGenerator(HttpClient client, ProviderConfig config
                 if (newline < 0 || !content.EndsWith("```", StringComparison.Ordinal)) throw new GenerationFailureException("invalid_json_fence");
                 content = content[(newline + 1)..^3].Trim();
             }
-            return Wire.Decode<CardBatch>(content);
+            return DecodeResponse(content);
         }
         catch (JsonException) { throw new GenerationFailureException("invalid_response_json_or_schema"); }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
         { throw new GenerationFailureException("invalid_response_shape"); }
     }
+    // Only provider output may repeat an exact copy of a base-form field.
+    internal static CardBatch DecodeResponse(string content)
+    {
+        var root = JsonNode.Parse(content, documentOptions: new() { MaxDepth = Wire.Json.MaxDepth });
+        if (root is JsonObject batch && batch["cards"] is JsonArray cards)
+            foreach (var card in cards.OfType<JsonObject>())
+            {
+                if (card["forms"] is not JsonArray { Count: 2 } forms || forms[0] is not JsonObject basis) continue;
+                foreach (string key in new[] { "cost", "keywords", "effects", "rules" })
+                    if (card.TryGetPropertyValue(key, out var value) && basis.TryGetPropertyValue(key, out var original)
+                        && JsonNode.DeepEquals(value, original))
+                        card.Remove(key);
+            }
+        return root.Deserialize<CardBatch>(Wire.Json) ?? throw new JsonException("Missing card batch.");
+    }
+
     private static int? ReadTokens(JsonElement usage, string name) => usage.ValueKind == JsonValueKind.Object
         && usage.TryGetProperty(name, out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out int value) ? value : null;
 }

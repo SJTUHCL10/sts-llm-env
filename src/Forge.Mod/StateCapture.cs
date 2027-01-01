@@ -160,7 +160,7 @@ internal sealed class StateCapture
         star_cost = card.CanonicalStarCost, current_star_cost = Safe(() => card.GetStarCostWithModifiers()),
         star_x_cost = card.HasStarCostX, x_cost = card.EnergyCost.CostsX, upgraded = card.IsUpgraded, upgrade_level = card.CurrentUpgradeLevel,
         target = card.TargetType.ToString(), keywords = card.Keywords.Select(k => k.ToString()).ToArray(),
-        tags = card.Tags.Select(NativeMechanics.TagId).Order(StringComparer.Ordinal).ToArray(),
+        tags = NativeMechanics.FilterTags(card).Order(StringComparer.Ordinal).ToArray(),
         variables = card.DynamicVars.ToDictionary(v => v.Key, v => new { base_value = v.Value.BaseValue, preview = v.Value.PreviewValue }),
         description = Safe(() => card.GetDescriptionForPile(card.Pile?.Type ?? PileType.Deck)),
         enchantment = card.Enchantment is { } en ? new { id = en.Id.Entry, en.Amount,

@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
@@ -394,6 +395,22 @@ internal static class GeneratedEffectExecutor
             : await CardSelectCmd.FromCombatPile(c.Choice, pile, owner, prefs, Filter);
         return result.Where(card => candidates.Contains(card) && ReferenceEquals(card.Pile, pile)).Distinct().Take(count).ToArray();
     }
+    internal static CardModel[] Candidates(Player owner, CardSource source)
+    {
+        IEnumerable<CardPoolModel> pools = source.Pool switch
+        {
+            "colorless" => [ModelDb.CardPool<ColorlessCardPool>()],
+            "character" => [owner.Character.CardPool],
+            null when source.Filter?.Tag is null => [owner.Character.CardPool],
+            null when source.Filter.Tag is "tarot" or "minion" => [ModelDb.CardPool<TokenCardPool>()],
+            null => ModelDb.AllCharacterCardPools.Append(ModelDb.CardPool<TokenCardPool>()),
+            _ => throw new FormatException("Unknown card pool.")
+        };
+        return pools.SelectMany(pool => pool.GetUnlockedCards(owner.UnlockState, owner.RunState.CardMultiplayerConstraint))
+            .Where(card => card.CanBeGeneratedInCombat && NativeMechanics.Matches(card, source.Filter))
+            .DistinctBy(card => card.Id).ToArray();
+    }
+
     private static async Task<CardModel?> Create(GeneratedExecutionContext c, CardSource specification)
     {
         var owner = c.Source.Owner; var combat = owner.Creature.CombatState!;
@@ -401,9 +418,7 @@ internal static class GeneratedEffectExecutor
         if (specification.Id is { } id) card = combat.CreateCard(NativeMechanics.Card(id), owner);
         else
         {
-            var pool = specification.Pool == "colorless" ? ModelDb.CardPool<ColorlessCardPool>() : owner.Character.CardPool;
-            var candidates = pool.GetUnlockedCards(owner.UnlockState, owner.RunState.CardMultiplayerConstraint)
-                .Where(card => card.CanBeGeneratedInCombat && NativeMechanics.Matches(card, specification.Filter)).ToArray();
+            var candidates = Candidates(owner, specification);
             if (candidates.Length == 0) return null;
             if (specification.Pick == SelectionMode.Choose)
             {

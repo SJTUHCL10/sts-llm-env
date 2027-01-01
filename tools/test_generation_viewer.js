@@ -36,7 +36,9 @@ assert.equal(run(`ruleText({trigger:{event:'card_played',limit:{count:1}},condit
 assert.equal(run(`effectText({kind:'block',amount:{mul:[3,{stat:'event_paid_stars'}]}})`),'该牌每消耗1点星，获得3点格挡。');
 const walk = node => [node,...node.children.flatMap(walk)];
 assert.match(run(`effectText({kind:'shoot_arrow',target:'enemy',amount:12,on_fatal:[{kind:'shoot_arrow',target:'random_enemy',amount:12}]})`), /向随机敌人发射一支箭矢，造成12点伤害/);
-assert.match(run(`effectText({kind:'transform',target:'selected:chosen',card:{pool:'character',pick:'random',filter:{tag:'shoot'}}})`), /变化为随机的发射牌。/);
+assert.match(run(`effectText({kind:'transform',target:'selected:chosen',card:{pool:'character',pick:'random',filter:{tag:'shoot'}}})`), /变化为随机本角色发射牌。/);
+assert.match(run("effectText({kind:'create_card',to:'hand',card:{pick:'random',filter:{tag:'minion'}}})"), /随机仆从牌/);
+assert.match(run("effectText({kind:'transform',target:'selected:chosen',card:{pick:'random',filter:{tag:'tarot'}}})"), /变化为随机塔罗牌。/);
 assert.equal(run(`effectText({kind:'damage',target:'enemy',amount:10,on_fatal:[{kind:'gain_max_hp',amount:3},{kind:'gain_gold',amount:20}]})`),
   '造成10点伤害。斩杀：增加3点最大生命。获得20枚金币。');
 assert.equal(run(`effectText({kind:'damage',target:'enemy',amount:1,on_fatal:[{kind:'damage',target:'random_enemy',amount:2,on_fatal:[{kind:'draw',amount:1}]}]})`),

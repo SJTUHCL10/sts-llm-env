@@ -29,7 +29,7 @@
 - `custom_expand` 用手动组替代角色默认机制。初始牌组和后来加入的原生牌仍会扩展，棱彩宝石开放全部组。
 - `custom_only` 仅采用手动列表，即使拥有棱彩宝石也不追加。空列表保留通用动作。
 
-可选单组为 `poison`、`shiv`、`sly`、`stars`、`forge`、`generation`、`osty`、`soul`、`doom`、`orbs`、`status`、`melodies`、`emotions`、`stretch`、`archery`。自动扩展在每次生成时按当时的永久牌组重新判定，不追溯筛除池中已生成的候选牌。
+可选单组为 `poison`、`shiv`、`sly`、`stars`、`forge`、`generation`、`osty`、`soul`、`doom`、`orbs`、`status`、`melodies`、`emotions`、`stretch`、`archery`、`tarot`。自动扩展在每次生成时按当时的永久牌组重新判定，不追溯筛除池中已生成的候选牌。
 
 ## 生成与记录
 

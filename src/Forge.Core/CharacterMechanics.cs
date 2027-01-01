@@ -10,12 +10,12 @@ public enum Mechanic
     Stars = 1 << 3, Forge = 1 << 4, Generation = 1 << 5,
     Osty = 1 << 6, Soul = 1 << 7, Doom = 1 << 8,
     Orbs = 1 << 9, Status = 1 << 10,
-    Melodies = 1 << 11, Emotions = 1 << 12, Stretch = 1 << 13, Archery = 1 << 14,
+    Melodies = 1 << 11, Emotions = 1 << 12, Stretch = 1 << 13, Archery = 1 << 14, Tarot = 1 << 15,
     Silent = Poison | Shiv | Sly,
     Regent = Stars | Forge | Generation,
     Necrobinder = Osty | Soul | Doom,
     Defect = Orbs | Status,
-    Fool = Melodies | Emotions | Stretch | Archery,
+    Fool = Melodies | Emotions | Stretch | Archery | Tarot,
     All = Silent | Regent | Necrobinder | Defect | Fool
 }
 
@@ -35,6 +35,7 @@ public sealed record CharacterMechanics(Mechanic Enabled = Mechanic.None)
     public bool Melodies => Enabled.HasFlag(Mechanic.Melodies);
     public bool Emotions => Enabled.HasFlag(Mechanic.Emotions);
     public bool Stretch => Enabled.HasFlag(Mechanic.Stretch);
+    public bool Tarot => Enabled.HasFlag(Mechanic.Tarot);
     public bool Archery => Enabled.HasFlag(Mechanic.Archery);
 
     public static CharacterMechanics FromRun(JsonElement run) => Resolve(run, new());
@@ -93,7 +94,7 @@ public sealed record CharacterMechanics(Mechanic Enabled = Mechanic.None)
     public bool AllowsTag(string tag) => tag switch
     {
         "shiv" => Shiv, "minion" => Generation, "osty_attack" => Osty,
-        "wah" or "cho" or "ki" => Melodies, "shoot" => Archery, _ => true
+        "wah" or "cho" or "ki" => Melodies, "shoot" => Archery, "tarot" => Tarot, _ => true
     };
 
     public bool AllowsEvent(RuleEvent kind) => kind switch
@@ -120,14 +121,14 @@ public sealed record CharacterMechanics(Mechanic Enabled = Mechanic.None)
     public CardDefinition ValidateGenerated(CardDefinition card)
     {
         // Models sometimes echo observed metadata. Only discard a redundant inferred tag.
-        if (card?.Tags is { } tags && tags.Count(tag => tag == "shoot") == 1)
-        {
-            var declared = tags.Where(tag => tag != "shoot").ToArray();
-            var normalized = Validate(card with { Tags = declared.Length == 0 ? null : declared });
-            if (!normalized.Forms[0].Shoots) throw new FormatException("shoot requires shoot_arrow in both forms.");
-            return normalized;
-        }
-        return Validate(card!);
+        if (card?.Tags is not { } tags || !tags.Any(tag => tag is "shoot" or "osty_attack"))
+            return Validate(card!);
+        if (tags.Distinct().Count() != tags.Length) throw new FormatException("Duplicate card tag.");
+        var declared = tags.Where(tag => tag is not ("shoot" or "osty_attack")).ToArray();
+        var normalized = Validate(card with { Tags = declared.Length == 0 ? null : declared });
+        if (tags.Except(normalized.EffectiveTags).Any())
+            throw new FormatException("Inferred tags must match the effects of both forms.");
+        return normalized;
     }
 
     public CardDefinition Validate(CardDefinition card)

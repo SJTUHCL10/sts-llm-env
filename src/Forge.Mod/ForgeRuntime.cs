@@ -51,7 +51,7 @@ internal sealed class ForgeRuntime(string root, ForgeConfig initialConfig)
             deck = player.Deck.Cards.Where(c => c is not NeowGeneratedCard).Select(c => new
             {
                 id = c.Id.Entry, star_cost = c.CanonicalStarCost, star_x_cost = c.HasStarCostX,
-                tags = c.Tags.Select(NativeMechanics.TagId), keywords = c.Keywords.Select(k => k.ToString())
+                tags = NativeMechanics.FilterTags(c), keywords = c.Keywords.Select(k => k.ToString())
             }) });
         return CharacterMechanics.Resolve(runData, Config.Mechanics);
     }

@@ -18,7 +18,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 
 `forms[0]` 为基础形态，`forms[1]` 为升级形态，必须恰好两个。每个形态独立声明费用、关键词、即时效果与规则。名称、类型、稀有度及可选 `tags`、`flavor` 属于整张卡。
 
-`tags` 可以声明 `strike/defend/shiv/minion/wah/cho/ki`，每项至多一次。射击与奥斯提攻击会分别推导出 `shoot`、`osty_attack`，两个形态必须在这些推导标签上保持一致。原生牌和生成牌都可以通过 `filter.tag` 读取这些标签。生成时，如果模型多写了一次 `shoot` 且两个形态都包含射击，客户端会移除冗余标签并校验整张牌。存档和离线 `validate` 仍严格遵守声明规则。旋律标签按声明顺序显示在牌名前，保存的牌名保持原样。
+`tags` 可以声明 `strike/defend/shiv/minion/wah/cho/ki`，每项至多一次。射击与奥斯提攻击会分别推导出 `shoot`、`osty_attack`，两个形态必须在这些推导标签上保持一致。原生牌和生成牌都可以通过 `filter.tag` 读取这些标签。生成时，客户端会移除与两个形态都一致的单次冗余声明（`shoot`、`osty_attack`）。仅在模型回复中，卡牌顶层的 `cost/keywords/effects/rules` 若与基础形态对应字段完全相同也会被移除。冲突、未知字段和缺失的必填字段仍会被拒绝。存档和离线 `validate` 仍严格遵守声明规则。旋律标签按声明顺序显示在牌名前，保存的牌名保持原样。
 
 费用为 `cost:{energy?,stars?,energy_x?,stars_x?}`，固定费用数值非负。省略 `energy` 默认为 0，省略 `stars` 表示不使用星费用；X 费用只需 `energy_x:true` 或 `stars_x:true`，不需要额外填写对应的固定费用。例如 `cost:{energy:1,stars_x:true}` 消耗 1 能量和全部星。X 标记优先于同种资源的固定费用，兼容已有显式填写 0 的定义。关键词：`exhaust/ethereal/retain/innate/sly`；能力牌允许 `retain` 和已启用职业的 `sly`，但不能带 `exhaust`。`effects`、`rules`、`keywords` 可省略。每个形态共有 1～24 个动作、最多 8 条规则；每条规则 1～8 个动作。
 
@@ -99,7 +99,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 
 - `pile`: hand/draw/discard/exhaust。
 - `pick`: random/choose/any/all/first/last。`any` 由玩家选择零张至全部符合条件的牌（如储君“护驾！！！”）；`all` 自动选中全部。两者均不带 `count` 或 `up_to`。其余模式数量默认 1，数量会缩至可用张数；随机选择不重复。`up_to: true` 仅用于 `choose`，允许选零张；例如 `pick:choose,count:10,up_to:true` 表示至多选 10 张，`up_to` 本身不是数量。
-- `filter`: id/type/rarity/cost/min_cost/max_cost/tag/upgraded/keyword，可组合，匹配同一张牌。cost 为等值；min_cost/max_cost 为包含边界的区间，不能与 cost 混用。费用筛选使用当前能量费用并排除 X。tag 为 strike/defend/shiv/minion/osty_attack，匹配原生元数据，不给生成牌添加该标签。
+- `filter`: id/type/rarity/cost/min_cost/max_cost/tag/upgraded/keyword，可组合，匹配同一张牌。cost 为等值；min_cost/max_cost 为包含边界的区间，不能与 cost 混用。费用筛选使用当前能量费用并排除 X。tag 为 strike/defend/shiv/minion/osty_attack/shoot/wah/cho/ki/tarot。`tarot` 仅用于筛选，匹配原生 `TarotCards.All` 的 22 张牌。
 - `select` 绑定一次选择，后续多个动作使用同一批实例；绑定仅在当前动作组内有效。
 - 牌堆选择排除正在执行的来源牌。动作只操作战斗中的牌；不修改永久牌组。`this_card` 在持久规则中通过内部实例标识解析，复制品拥有新标识。
 
@@ -119,12 +119,16 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 固定来源与卡池来源共用 `card`：
 
 ```json
+{"kind":"create_card","card":{"pick":"random","filter":{"tag":"minion"}},"to":"hand","count":2}
+{"kind":"create_card","card":{"pick":"choose","filter":{"tag":"tarot"}},"to":"hand"}
 {"kind":"create_card","card":{"id":"soul"},"to":"hand","count":2}
 {"kind":"transform","target":{"pile":"hand","pick":"choose","filter":{"type":"status"}},"card":{"pool":"character","pick":"random"}}
 {"kind":"create_card","card":{"pool":"colorless","pick":"choose","options":3,"filter":{"type":"skill"},"upgraded":true},"to":"hand"}
 ```
 
-固定来源使用受支持的别名：soul/shiv/wound/dazed/burn/void/slimed/fuel/debris/minion_strike/minion_sacrifice/minion_dive/sovereign_blade。原生卡池来源为 character/colorless；random 随机生成，choose 展示备选并选择一张，options 默认 3、上限 10。使用原生解锁与可生成性筛选，不接受任意模型路径。固定来源也支持 upgraded:true。
+固定来源使用受支持的别名：soul/shiv/wound/dazed/burn/void/slimed/fuel/debris/minion_strike/minion_sacrifice/minion_dive/sovereign_blade。牌池来源的 `pool` 可省略，显式指定 character/colorless 时仅搜索该牌池。random 随机生成，choose 展示备选并选择一张，options 默认 3、上限 10。使用原生解锁与可生成性筛选，不接受任意模型路径。固定来源也支持 upgraded:true。
+
+省略 `pool` 时，无标签默认本角色。有 `filter.tag` 时搜索所有角色牌池及符合条件的衍生牌，包括跨角色的打击和防御，不包含无色池。仆从和塔罗牌只在衍生牌池中，必须省略 `pool`。其他筛选条件仍需同时满足。牌堆筛选和事件监听只检查对应牌堆或事件的牌。
 
 生成与变化都使用同一种来源；变化保留原生变化流程与牌堆位置。复制保留来源牌的当前原生状态。所有这些操作均局限于本场战斗。
 
@@ -240,7 +244,7 @@ damage_received 和 damage_given 都用 `event.actor` 表示攻击者，用 `eve
 
 状态别名：strength/dexterity/weak/vulnerable/frail/poison/doom/focus/vigor/thorns/plating/intangible/artifact/buffer。状态本身使用原生持续与叠加规则。until:turn 的力量/集中增减交给原生临时能力，在目标方回合结束时恢复。
 
-角色扩展按[15 组机制](MECHANIC_COVERAGE.md#角色机制解锁)分别开放。角色自带本角色的全部组，棱彩宝石开放全部 15 组，跨角色原生牌只开放自身涉及的组。生成牌不作为解锁证据。开放的机制均为可选能力，没有频率或必选主题。
+角色扩展按[16 组机制](MECHANIC_COVERAGE.md#角色机制解锁)分别开放。角色自带本角色的全部组，棱彩宝石开放全部 16 组，跨角色原生牌只开放自身涉及的组。生成牌不作为解锁证据。开放的机制均为可选能力，没有频率或必选主题。
 
 具体覆盖和限制见 [MECHANIC_COVERAGE.md](MECHANIC_COVERAGE.md)，可验证示例见 examples/mechanic-cards.json。
 

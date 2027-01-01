@@ -323,7 +323,8 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
         (Mechanic.Melodies, T("旋律", "Melodies"), T("哇、啾、叽与旋律事件", "Wah, Cho, Ki and Melody events")),
         (Mechanic.Emotions, T("情绪", "Emotions"), T("喜悦与悲伤", "Joy and Sadness")),
         (Mechanic.Stretch, T("拉伸", "Stretch"), T("强化下一张提供格挡的牌", "Boost the next card granting Block")),
-        (Mechanic.Archery, T("箭矢", "Archery"), T("射箭、箭位、插箭、拔箭与瞄准", "Shoot, slots, impale, dislodge and Aim"))
+        (Mechanic.Archery, T("箭矢", "Archery"), T("射箭、箭位、插箭、拔箭与瞄准", "Shoot, slots, impale, dislodge and Aim")),
+        (Mechanic.Tarot, T("塔罗", "Tarot"), T("生成和筛选神话形态的塔罗牌", "Generate and filter Mythic Form Tarot cards"))
     ];
 
     private void Mechanics(Node page, MechanicsConfig initial)
@@ -352,7 +353,7 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
             foreach (var group in groups.Where(g => mask.HasFlag(g.Id)))
             {
                 var button = Add(row, ActionButton(group.Title));
-                button.CustomMinimumSize = Size(188, 42);
+                button.CustomMinimumSize = Size(mask == Mechanic.Fool ? 148 : 188, 42);
                 button.ToggleMode = true;
                 button.TooltipText = group.Tip;
                 button.ButtonPressed = initial.Enabled.Contains(group.Id);
@@ -372,7 +373,7 @@ internal sealed class SettingsWindow(ForgeRuntime runtime, bool chinese, bool in
                 _ => T("严格采用勾选项，忽略角色、牌组和棱彩宝石。全部关闭时仅保留通用能力。", "Ignore character, deck and relics. Clear all for general mechanics only.")
             };
             int n = _groups.Values.Count(b => b.ButtonPressed);
-            count.Text = auto ? T("自动判定  ·  手动选择已保留", "Automatic  ·  Manual choices retained") : T($"已选 {n} / 15 组", $"{n} / 15 groups selected");
+            count.Text = auto ? T("自动判定  ·  手动选择已保留", "Automatic  ·  Manual choices retained") : T($"已选 {n} / {groups.Length} 组", $"{n} / {groups.Length} groups selected");
             all.Disabled = none.Disabled = auto;
             foreach (var g in groups)
             {

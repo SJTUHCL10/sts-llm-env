@@ -93,7 +93,7 @@ public static class PromptBuilder
             {"cards":[{"name":"回锋","type":"attack","rarity":"common","forms":[{"cost":{"energy":1},"effects":[{"kind":"damage","target":"enemy","amount":8}]},{"cost":{"energy":1},"effects":[{"kind":"damage","target":"enemy","amount":11}]}]}]}
             Field guide: ? optional, = default, | alternatives. Empty lists may be omitted.
             Card={name,type:attack|skill|power,rarity:common|uncommon|rare,tags?:[],forms:[base,upgraded],flavor?}.
-            Use plain text for name (1..40 characters) and flavor (up to 160). Both forms must be complete.
+            Use plain text for name (1..40 characters) and flavor (up to 160). Both forms must be complete. Put cost, keywords, effects and rules only inside forms. Omit unsupported fields.
             Shared tags (unique): {{{{declaredTags}}}}.{{{{(mechanics.Archery ? " filter.tag shoot is inferred from shoot_arrow, including nested shots. Match across forms." : "")}}}}{{{{(mechanics.Osty ? " filter.tag osty_attack is inferred from actor:osty. Match across forms." : "")}}}}
             Form={cost:{ {{{{cost}}}} },keywords?:[],effects?:[],rules?:[]}. Keywords: {{{{keywords}}}}.
             Fixed costs are nonnegative integers. Omitted energy costs 0.{{{{(mechanics.Stars ? " Omitted stars means no star cost." : "")}}}} An X flag spends all of that resource, overriding its fixed cost.
@@ -118,7 +118,8 @@ public static class PromptBuilder
             - as binds a unique name (1..24 ASCII letters, digits or underscores). select takes neither condition nor repeat. Reuse its choice via "selected:NAME".
             - exhaust with as records the number actually exhausted (0 if skipped). Read it later with {"stat":"result_count","id":"NAME"}.
             Destination to: hand|draw|discard|exhaust. Only to:draw accepts position:top (default)|bottom|random. Copies preserve current combat state.
-            Card source={{{{source}}}}{pool:character|colorless,pick:random|choose,filter?:Filter,upgraded?:bool,options?:integer}.
+            Card source={{{{source}}}}{pool?:character|colorless,pick:random|choose,filter?:Filter,upgraded?:bool,options?:integer}.
+            Omit pool by default: filter.tag searches all characters and eligible tokens, otherwise use the current character. Explicit pool restricts the search.{{{{(mechanics.Generation ? " For Minions use {pick:random,filter:{tag:minion}} without pool." : "")}}}}{{{{(mechanics.Tarot ? " tarot is filter-only: the 22 native Tarot cards (塔罗牌) from Mythic Form. Omit pool." : "")}}}}
             Available card aliases: {{{{(cards.Length == 0 ? "none" : cards)}}}}.{{{{(mechanics.Emotions ? " Sadness cannot upgrade." : "")}}}}
             Only pick:choose offers options (1..10, default 3) for one choice per count.
 
