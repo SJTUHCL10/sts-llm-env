@@ -23,7 +23,7 @@ internal static class SettingsMenus
         var visibility = main ? menu.GetNodeOrNull<Control>("MainMenuTextButtons") ?? menu : menu;
         bool chinese = LocManager.Instance?.Language is "zhs" or "zht";
         if (Bootstrap.Runtime is not { } runtime) return;
-        var button = SettingsShortcut.Attach(menu, main, chinese, runtime.SettingsButtonPath(main), () =>
+        var button = SettingsShortcut.Attach(menu, runtime, chinese, runtime.SettingsButtonPath(main), () =>
         {
             if (!menu.HasNode("NeowsCompanyOptions"))
                 new SettingsWindow(runtime, chinese, !main).Open(menu);

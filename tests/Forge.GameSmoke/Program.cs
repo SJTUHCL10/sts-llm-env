@@ -267,6 +267,12 @@ static class Smoke
             Check(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4)) == size);
             Check(png[24] == 8 && png[25] == 6); // 8-bit RGBA, without initializing Godot.
         }
+        byte[] portrait = SettingsShortcut.ReadPortrait();
+        Check(portrait.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }));
+        Check(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(portrait.AsSpan(16, 4)) == 1469);
+        Check(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(portrait.AsSpan(20, 4)) == 1071);
+        Check(portrait[25] == 6); // RGBA
+        Console.WriteLine("PASS embedded settings portrait");
         harmony.UnpatchAll(harmony.Id);
         Console.WriteLine("PASS native Harmony reward/history/description hooks and embedded 64/256px power icon contracts");
         Console.WriteLine("PASS game API smoke checks (rendered UI/live combat not exercised)");

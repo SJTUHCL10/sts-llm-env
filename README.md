@@ -16,11 +16,11 @@ See the [v0.3.0 release notes](https://github.com/SJTUHCL10/sts-llm-env/blob/v0.
 
 `base_url` is the root URL of an OpenAI-compatible API; the client appends `/chat/completions`. The default, `http://127.0.0.1:8000/v1`, points to a local service and does not include a model. For a remote service, use its HTTPS API root URL.
 
-Store your key in the local `provider.api_key` field or the `NEOWS_COMPANY_API_KEY` environment variable. A nonempty environment variable takes precedence and should be set before launching Steam or the game. Open **Neow’s Company · Settings** on the main or pause menu. Use **Reload file** after editing `config.json`. **Never put real keys in `config.example.json` or commit them to Git.**
+Store your key in the local `provider.api_key` field or the `NEOWS_COMPANY_API_KEY` environment variable. A nonempty environment variable takes precedence and should be set before launching Steam or the game. Right-click Neow in the lower-left corner of the main or pause menu and choose **Open settings**. Use **Reload file** after editing `config.json`. **Never put real keys in `config.example.json` or commit them to Git.**
 
 ## In-game settings
 
-Drag the settings button to move it, or right-click to reset it. The main and pause menus remember their positions separately.
+Left-drag Neow to move her. Right-click to toggle **Enable generation** or choose **Reset position**. The main and pause menus remember their positions separately.
 
 Gameplay changes apply to new runs. Continuing a run restores its mechanic policy, style and text, reward count, generation timing and pool capacity from `data/runs`. **Automatic** uses your character, native cards and Prismatic Gem. **Custom + expansion** replaces the character defaults with your selection and keeps the native card and relic checks. **Custom only** uses exactly the selected groups. Clearing all groups here leaves general actions available.
 
