@@ -221,7 +221,7 @@ public sealed class NeowGeneratedCard : CardModel
                 numeric: (slot, _, _) => ResolvedQuantity(index, slot), showResolvedAmount: true).TrimEnd('。', '.');
             text += chinese ? $"\n（{result}）" : $"\n({result})";
         }
-        return text;
+        return CardHighlights.Apply(text, chinese);
     }
     private static bool IsFormula(NumberExpression? value) => value is { Value: null };
     private static char QuantitySlot(string slot) => slot switch { "count" => 'C', "repeat" => 'R', "hits" => 'H', _ => 'T' };

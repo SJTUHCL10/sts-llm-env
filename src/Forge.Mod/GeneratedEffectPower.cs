@@ -100,7 +100,7 @@ public sealed class GeneratedEffectPower : PowerModel
                     resource: (kind, value) => CardText.ResourceText(kind, value, prefix), cost: Form.Cost));
             offset += CardEffect.Flatten(rule.Effects).Count();
         }
-        return string.Join("\n", lines);
+        return CardHighlights.Apply(string.Join("\n", lines), chinese);
     }
     private static LocString Localize(string suffix, string text)
     {

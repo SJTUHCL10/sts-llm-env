@@ -22,6 +22,31 @@ var context = new GenerationContext
 };
 var config = new ForgeConfig { PrefetchMinimumIntervalSeconds = 1, PrefetchInitialCardPlays = 0, MaxRequestsPerCombat = 2, GenerationTiming = GenerationTiming.WaitOnReward };
 
+await Test("card highlights follow native Chinese actions, powers and formula terms", () =>
+{
+    string shot = CardText.RenderEffect(new() { Kind = EffectKind.ShootArrow, Target = "enemy", Amount = 9 }, true);
+    string weak = CardText.RenderEffect(new() { Kind = EffectKind.ApplyPower, Target = "enemy", Power = "weak", Amount = 2 }, true);
+    Check(CardHighlights.Apply(shot + weak, true) ==
+        "[gold]发射[/gold]一支[gold]箭矢[/gold]，造成9点伤害。对目标敌人给予2层[gold]虚弱[/gold]。");
+    Check(CardHighlights.Apply("获得等量于你的瞄准点数的格挡。", true) ==
+        "获得等量于你的[gold]瞄准[/gold]点数的[gold]格挡[/gold]。");
+    Check(CardHighlights.Apply("消耗手牌，消耗1点能量，生成一张牌，生成1个闪电充能球。", true) ==
+        "[gold]消耗[/gold][gold]手牌[/gold]，消耗1点能量，生成一张牌，[gold]生成[/gold]1个[gold]闪电[/gold]充能球。");
+    Check(CardHighlights.Apply("消耗堆、变化为小刀+、能力层数变化、未被格挡的伤害", true) ==
+        "[gold]消耗堆[/gold]、[gold]变化[/gold]为[gold]小刀+[/gold]、能力层数变化、未被格挡的伤害");
+    return Task.CompletedTask;
+});
+await Test("English highlights respect words, templates, icons and existing colors", () =>
+{
+    const string intact = "{Block:diff()} [img]res://aim/hand.png[/img] [green]Shiv+[/green] [red]2[/red]";
+    string text = CardHighlights.Apply("Apply weak. Gain " + intact + " Block. unblocked weakness aimless Draw Pile", false);
+    Check(text == "Apply [gold]weak[/gold]. Gain " + intact + " [gold]Block[/gold]. unblocked weakness aimless [gold]Draw Pile[/gold]");
+    Check(CardHighlights.Apply(text, false) == text);
+    string move = CardText.RenderEffect(new() { Kind = EffectKind.Move, Target = "this_card", To = CardPileName.Draw }, false);
+    Check(CardHighlights.Apply(move, false) == "Move this card to your [gold]draw[/gold] top.");
+    Check(CardHighlights.Apply("Draw 2 cards. Discard 1.", false) == "Draw 2 cards. Discard 1.");
+    return Task.CompletedTask;
+});
 await Test("native conversion distinguishes unknown implementations, known gaps and missing variables", () =>
 {
     NativeCardSnapshot Snapshot(string name, string type = "Skill") => new()

@@ -1075,14 +1075,14 @@ static class Smoke
             ]
         };
         card.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "暗影飞刃", Type = ForgeCardType.Attack, Rarity = ForgeRarity.Common, Forms = [Form(1), Form(2)] });
-        Check(card.GetDescriptionForUpgradePreview().Contains("1张小刀"));
+        Check(card.GetDescriptionForUpgradePreview().Contains("1张[gold]小刀[/gold]"));
         card.UpgradeInternal(); card.FinalizeUpgradeInternal();
         var flags = card.BeginUpgradePreview();
         try
         {
             string text = card.GetDescriptionForUpgradePreview();
             Check(text.Contains("造成6点伤害[green]2[/green]次。"));
-            Check(text.Contains("[green]2[/green]张小刀") && text.Contains("[green]2[/green]次") && text.Contains("随机[green]2[/green]张牌"));
+            Check(text.Contains("[green]2[/green]张[gold]小刀[/gold]") && text.Contains("[green]2[/green]次") && text.Contains("随机[green]2[/green]张牌"));
             Check(!text.Contains("[green]6[/green]"));
         }
         finally { card.EndUpgradePreview(flags); }
@@ -1092,7 +1092,7 @@ static class Smoke
         try
         {
             string text = restored.GetDescriptionForUpgradePreview();
-            Check(text.Contains("[green]2[/green]张小刀") && text.Contains("造成6点伤害[green]2[/green]次。"));
+            Check(text.Contains("[green]2[/green]张[gold]小刀[/gold]") && text.Contains("造成6点伤害[green]2[/green]次。"));
         }
         finally { restored.EndUpgradePreview(flags); }
         var capture = new StateCapture();
@@ -1110,15 +1110,15 @@ static class Smoke
             new() { Kind = EffectKind.Draw, Amount = 2 }] };
         repeated.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "薪尽火传", Type = ForgeCardType.Skill,
             Rarity = ForgeRarity.Rare, Forms = [repeatedForm, repeatedForm] });
-        Check(repeated.RuntimeDescriptionText(true).StartsWith("手牌中每有一张牌，就获得"));
+        Check(repeated.RuntimeDescriptionText(true).StartsWith("[gold]手牌[/gold]中每有一张牌，就获得"));
         owner.PlayerCombatState!.Hand.AddInternal(repeated);
         try
         {
             repeated.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, repeated.DynamicVars);
-            Check(repeated.RuntimeDescriptionText(true).StartsWith("手牌中每有一张牌，就获得"));
+            Check(repeated.RuntimeDescriptionText(true).StartsWith("[gold]手牌[/gold]中每有一张牌，就获得"));
             Check(repeated.GetDescriptionForPile(PileType.Hand).Contains("\n抽2张牌。\n（重复"));
             var reloaded = (NeowGeneratedCard)CardModel.FromSerializable(repeated.ToSerializable()); reloaded.Owner = owner;
-            Check(reloaded.RuntimeDescriptionText(true).StartsWith("手牌中每有一张牌，就获得"));
+            Check(reloaded.RuntimeDescriptionText(true).StartsWith("[gold]手牌[/gold]中每有一张牌，就获得"));
         }
         finally { owner.PlayerCombatState.Hand.RemoveInternal(repeated); }
 
@@ -1234,13 +1234,13 @@ static class Smoke
         var form = new CardForm { Cost = new() { Energy = 1 }, Effects = [new() { Kind = EffectKind.Block, Amount = new() { Stat = "hp", Of = "osty" } }] };
         var description = (NeowGeneratedCard)ModelDb.Card<NeowGeneratedCard>().ToMutable(); description.Owner = owner;
         description.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "缚魂护壁", Type = ForgeCardType.Skill, Rarity = ForgeRarity.Uncommon, Forms = [form, form] });
-        Check(description.RuntimeDescriptionText(true) == "获得等量于奥斯提的当前生命值的格挡。");
+        Check(description.RuntimeDescriptionText(true) == "获得等量于[gold]奥斯提[/gold]的当前生命值的[gold]格挡[/gold]。");
         PileType.Hand.GetPile(owner).AddInternal(description);
         description.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, description.DynamicVars);
-        Check(description.GetDescriptionForPile(PileType.Hand).Contains("点格挡"));
+        Check(description.GetDescriptionForPile(PileType.Hand).Contains("点[gold]格挡[/gold]"));
         var ruleForm = form with { Effects = null, Rules = [new() { Trigger = new() { Event = RuleEvent.Summoned }, Effects = [new() { Kind = EffectKind.Damage, Actor = "osty", Target = "random_enemy", Amount = new() { Stat = "event_amount" } }] }] };
         description.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "噬魂回响", Type = ForgeCardType.Power, Rarity = ForgeRarity.Uncommon, Forms = [ruleForm, ruleForm] });
-        Check(description.RuntimeDescriptionText(true) == "每当你召唤时，奥斯提对随机敌人造成等量于本次召唤量的伤害。");
+        Check(description.RuntimeDescriptionText(true) == "每当你[gold]召唤[/gold]时，[gold]奥斯提[/gold]对随机敌人造成等量于本次[gold]召唤[/gold]量的伤害。");
         var restored = (NeowGeneratedCard)CardModel.FromSerializable(description.ToSerializable());
         Check(restored.RuntimeDescriptionText(true) == description.RuntimeDescriptionText(true));
         combat.RemoveCreature(osty);
@@ -1307,13 +1307,13 @@ static class Smoke
             int expected = formula ? 3 * hand.Cards.Count + 2 : 7;
             card.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, card.DynamicVars);
             string deckText = card.GetDescriptionForPile(PileType.Deck);
-            Check(deckText == (formula ? "获得等量于(你的手牌数 × 3)的格挡。\n丢弃你的手牌中的所有牌。" : "获得7点格挡。"));
+            Check(deckText == (formula ? "获得等量于(你的[gold]手牌[/gold]数 × 3)的[gold]格挡[/gold]。\n丢弃你的[gold]手牌[/gold]中的所有牌。" : "获得7点[gold]格挡[/gold]。"));
 
             hand.AddInternal(card);
             card.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, card.DynamicVars);
             string handText = card.GetDescriptionForPile(PileType.Hand);
             Check(card.DynamicVars["E0"].PreviewValue == expected);
-            Check(handText == (formula ? $"{deckText}\n（获得[green]{expected}[/green]点格挡）" : deckText));
+            Check(handText == (formula ? $"{deckText}\n（获得[green]{expected}[/green]点[gold]格挡[/gold]）" : deckText));
 
             hand.RemoveInternal(card);
             playPile.AddInternal(card);
@@ -1847,11 +1847,11 @@ static class Smoke
             Check(saved.DefinitionPayload == card.DefinitionPayload && saved.DynamicVars["E2"].BaseValue == 4);
             var power = (GeneratedEffectPower)ModelDb.Power<GeneratedEffectPower>().ToMutable(); power.Configure(card);
             var restored = (GeneratedEffectPower)ModelDb.Power<GeneratedEffectPower>().ToMutable(); restored.RuntimePayload = power.RuntimePayload;
-            Check(restored.RuntimeDescriptionText(true).Contains("获得7枚金币") && restored.RuntimeDescriptionText(true).Contains("获得2枚金币"));
+            Check(restored.RuntimeDescriptionText(true).Contains("获得7枚[gold]金币[/gold]") && restored.RuntimeDescriptionText(true).Contains("获得2枚[gold]金币[/gold]"));
 
             ResetEnemies(); enemy = Enemy(5); owner.Gold = 0;
             Configure([damage with { OnFatal = [gold with { Amount = new() { Stat = "gold" } }] }, gold]);
-            Check(card.RuntimeDescriptionText(true).Contains("你的金币"));
+            Check(card.RuntimeDescriptionText(true).Contains("你的[gold]金币[/gold]"));
             var inherited = Execute(enemy);
             Check(owner.Gold == 7 && inherited.Selections.Count == 0);
             ResetEnemies(); enemy = Enemy(5);
@@ -1890,7 +1890,7 @@ static class Smoke
         card.DefinitionPayload = Wire.Encode(new CardDefinition { Name = "旋律契约", Type = ForgeCardType.Skill,
             Rarity = ForgeRarity.Common, Tags = ["wah", "cho", "ki"], Forms = [form, form] });
         Check(card.Title == "哇 啾 叽 旋律契约" && card.RuntimeTitle().GetFormattedText() == card.Title);
-        Check(!card.RuntimeDescriptionText(true).Contains("哇旋律"));
+        Check(!card.RuntimeDescriptionText(true).Contains("哇[gold]旋律[/gold]"));
         var rule = new CardRule
         {
             Trigger = new() { Event = RuleEvent.MelodyGained, Where = new() { Melody = "ki" }, Filter = new() { Tag = "wah" } },
@@ -2021,7 +2021,7 @@ static class Smoke
             var power = (GeneratedEffectPower)ModelDb.Power<GeneratedEffectPower>().ToMutable(); power.Configure(card);
             power.ApplyInternal(owner.Creature, 1, silent: true);
             string description = power.RuntimeDescriptionText(true);
-            Check(description.Contains("耗能为0" + icon + "的牌") && description.Contains("获得5点格挡") && !description.Contains("本场战斗"));
+            Check(description.Contains("耗能为0" + icon + "的牌") && description.Contains("获得5点[gold]格挡[/gold]") && !description.Contains("本场战斗"));
             card.UpgradeInternal(); card.FinalizeUpgradeInternal();
             text = card.RuntimeDescriptionText(true);
             Check(text.Contains("耗能为0" + icon + "的牌") && !text.Contains("本场战斗"));
@@ -2098,11 +2098,11 @@ static class Smoke
                 try
                 {
                     string text = preview.GetDescriptionForUpgradePreview();
-                    Check(!text.Contains("[green]你的格挡"));
+                    Check(!text.Contains("[green]你的[gold]格挡[/gold]"));
                     if (definition.Type == ForgeCardType.Attack)
-                        Check(text.Contains("(你的格挡 + [green]4[/green])") && text.Split("[green]").Length == 2);
+                        Check(text.Contains("(你的[gold]格挡[/gold] + [green]4[/green])") && text.Split("[green]").Length == 2);
                     else
-                        Check(text.Contains("你的格挡 ≥ [green]12[/green]") && text.Contains("[green]16[/green]点伤害"));
+                        Check(text.Contains("你的[gold]格挡[/gold] ≥ [green]12[/green]") && text.Contains("[green]16[/green]点伤害"));
                 }
                 finally { preview.EndUpgradePreview(flags); }
                 Check(!preview.RuntimeDescriptionText(true).Contains("[green]"));
