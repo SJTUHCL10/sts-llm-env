@@ -204,6 +204,27 @@ static class Smoke
         restored.DowngradeInternal();
         Check(restored.TargetType == TargetType.AnyEnemy && restored.DynamicVars.Count() == 1 && restored.EnergyCost.Canonical == 2 && restored.BaseStarCost == 2 && restored.Keywords.Contains(CardKeyword.Exhaust));
         Console.WriteLine("PASS native upgrade/save/load/downgrade changes effect shape, target, costs and keywords");
+        var discount = (NeowGeneratedCard)ModelDb.Card<NeowGeneratedCard>().ToMutable();
+        discount.DefinitionPayload = Wire.Encode(NeowGeneratedCard.Fallback with
+        {
+            Forms = [NeowGeneratedCard.Fallback.Forms[0], NeowGeneratedCard.Fallback.Forms[0] with { Cost = new() { Energy = 0 } }]
+        });
+        discount.UpgradeInternal();
+        Check(discount.EnergyCost.WasJustUpgraded);
+        discount.FinalizeUpgradeInternal();
+        var basePreview = (NeowGeneratedCard)discount.MutableClone();
+        basePreview.DowngradeInternal();
+        Check(basePreview.EnergyCost.GetWithModifiers(CostModifiers.None) == 1 && !basePreview.EnergyCost.WasJustUpgraded);
+        Check(discount.EnergyCost.GetWithModifiers(CostModifiers.None) == 0 && !discount.EnergyCost.WasJustUpgraded);
+        Check(GeneratedEnergyPreviewPatch.Begin(basePreview) is null);
+        var upgradedPreview = (NeowGeneratedCard)discount.MutableClone();
+        var highlight = GeneratedEnergyPreviewPatch.Begin(upgradedPreview);
+        Check(upgradedPreview.EnergyCost.WasJustUpgraded && !discount.EnergyCost.WasJustUpgraded);
+        GeneratedEnergyPreviewPatch.Finalizer(highlight);
+        Check(!upgradedPreview.EnergyCost.WasJustUpgraded);
+        discount.DefinitionPayload = Wire.Encode(NeowGeneratedCard.Fallback);
+        Check(GeneratedEnergyPreviewPatch.Begin(discount) is null);
+        Console.WriteLine("PASS already upgraded reward highlights only the changed energy cost in upgrade preview");
         var x = (NeowGeneratedCard)ModelDb.Card<NeowGeneratedCard>().ToMutable();
         x.DefinitionPayload = Wire.Encode(definition with { Forms = definition.Forms.Select(f => f with { Cost = new() { EnergyX = true, StarsX = true } }).ToArray() });
         x.UpgradeInternal(); x.FinalizeUpgradeInternal();

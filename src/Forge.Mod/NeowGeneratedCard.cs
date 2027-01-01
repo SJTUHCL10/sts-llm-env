@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
+using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Saves.Runs;
 
 namespace Forge.Mod;
@@ -118,7 +119,10 @@ public sealed class NeowGeneratedCard : CardModel
         if (oldCost is not null && oldCost.CostsX == HasEnergyCostX)
         {
             var copied = oldCost.Clone(this);
-            copied.UpgradeBy(CanonicalEnergyCost - copied.GetWithModifiers(CostModifiers.None));
+            if (IsUpgraded)
+                copied.UpgradeBy(CanonicalEnergyCost - copied.GetWithModifiers(CostModifiers.None));
+            else
+                copied.FinalizeUpgrade();
             copied.SetCustomBaseCost(CanonicalEnergyCost);
             MockSetEnergyCost(copied);
         }
@@ -267,6 +271,32 @@ public sealed class NeowGeneratedCard : CardModel
         _upgradePreviewDepth--;
         int index = 0;
         foreach (var variable in DynamicVars.Values) ((IGeneratedPreviewVar)variable).SetUpgradeHighlight(previous[index++]);
+    }
+}
+[HarmonyPatch(typeof(NCard), nameof(NCard.UpdateVisuals))]
+internal static class GeneratedEnergyPreviewPatch
+{
+    private static readonly Action<CardEnergyCost, bool> SetHighlight =
+        AccessTools.PropertySetter(typeof(CardEnergyCost), nameof(CardEnergyCost.WasJustUpgraded))
+            .CreateDelegate<Action<CardEnergyCost, bool>>();
+
+    // Inspecting an already upgraded reward skips UpgradeInternal. Only mark the cost during rendering.
+    internal static CardEnergyCost? Begin(NeowGeneratedCard card)
+    {
+        var cost = card.EnergyCost;
+        var before = card.Definition.Forms[0].Cost;
+        if (!card.IsUpgraded || cost.WasJustUpgraded || cost.CostsX || before.EnergyX == true
+            || before.Energy == card.ActiveForm.Cost.Energy) return null;
+        SetHighlight(cost, true);
+        return cost;
+    }
+
+    private static void Prefix(NCard __instance, CardPreviewMode __1, out CardEnergyCost? __state) =>
+        __state = __1 == CardPreviewMode.Upgrade && __instance.Model is NeowGeneratedCard card ? Begin(card) : null;
+
+    internal static void Finalizer(CardEnergyCost? __state)
+    {
+        if (__state is not null) SetHighlight(__state, false);
     }
 }
 [HarmonyPatch(typeof(CardModel), nameof(CardModel.GetDescriptionForUpgradePreview))]
