@@ -2488,6 +2488,39 @@ await Test("Fool capabilities gate arrows independently and expose native tags a
     await Reject(() => RuleEvents.Validate(new() { Event = RuleEvent.CardPlayed, Where = new() { Melody = "cho" } }));
     await Reject(() => RuleEvents.Validate(new() { Event = RuleEvent.ArrowShot, Where = new() { Target = "enemy" } }));
 });
+await Test("select snapshots support Sanban formulas, scoped names and bilingual descriptions", async () =>
+{
+    var select = new CardEffect { Kind = EffectKind.Select, As = "h", Target = new() { Pile = CardPileName.Hand, Pick = SelectionMode.All } };
+    var discard = new CardEffect { Kind = EffectKind.Discard, Target = "selected:h" };
+    var count = new NumberExpression { Stat = "result_count", Id = "h" };
+    var draw = new CardEffect { Kind = EffectKind.Draw, Amount = new() { Add = [count, 1] } };
+    var block = new CardEffect { Kind = EffectKind.Block, Amount = count };
+    CardDefinition Card(params CardEffect[] effects)
+    {
+        var form = new CardForm { Cost = new(), Effects = effects };
+        return valid with { Name = "散板", Type = ForgeCardType.Skill, Forms = [form with { Keywords = [ForgeKeyword.Exhaust] }, form] };
+    }
+    var card = CardValidator.Validate(Wire.Decode<CardDefinition>(Wire.Encode(Card(select, discard, draw, block))));
+    Check(CardText.Render(card, true).Contains("抽(本次选中的牌数 + 1)张牌"));
+    Check(CardText.Render(card, false, upgraded: true).Contains("the number of cards selected"));
+    Check(!CardText.Render(card, true).Contains("消耗的牌数"));
+    Check(PromptBuilder.Build(config, context).System.Contains("select records the number selected"));
+    var exhaust = select with { Kind = EffectKind.Exhaust };
+    var repeat = draw with { Amount = 1, Repeat = count };
+    var rule = new CardRule { Trigger = new() { Event = RuleEvent.TurnEnd }, Effects = [exhaust, repeat] };
+    var conditional = block with { Condition = new() { Op = Comparison.Gt, Left = count, Right = 0 } };
+    Check(CardText.RenderRule(rule with { Effects = [select, conditional] }, true).Contains("若本次选中的牌数 > 0"));
+    var mixed = Card(select, repeat).Forms[0] with { Rules = [rule] };
+    var text = CardText.Render(mixed, true);
+    Check(text.Contains("本次每选中一张牌") && text.Contains("本次每消耗一张牌"));
+    var fatal = new CardEffect { Kind = EffectKind.Damage, Target = "enemy", Amount = 1, OnFatal = [block] };
+    Check(CardText.Render(CardValidator.Validate(Card(select, fatal)), true).Contains("本次选中的牌数"));
+    await Reject(() => CardValidator.Validate(Card(draw, select)));
+    await Reject(() => CardValidator.Validate(Card(select, exhaust)));
+    await Reject(() => CardValidator.Validate(Card(exhaust, select)));
+    await Reject(() => CardValidator.Validate(Card(exhaust, discard)));
+    await Reject(() => CardValidator.Validate(Card(fatal with { OnFatal = [select] }, block)));
+});
 await Test("exhaust result bindings are lexical and sadness can be created but cannot upgrade", async () =>
 {
     var exhaust = new CardEffect { Kind = EffectKind.Exhaust, As = "spent", Target = new() { Pile = CardPileName.Hand, Pick = SelectionMode.All, Filter = new() { Id = "sadness" } } };

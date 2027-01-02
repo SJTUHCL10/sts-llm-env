@@ -134,8 +134,10 @@ public static class CardValidator
             if (e.Kind == EffectKind.Select)
                 Require(e.Condition is null && e.Repeat is null && e.As is not null, "select requires an unconditional, unrepeated binding.");
             if (e.As is { } name)
-                Require(IsBindingName(name) && !bindings.Contains(name) && !results.Contains(name)
-                    && (e.Kind == EffectKind.Select ? bindings : results).Add(name), "Invalid or duplicate effect binding.");
+            {
+                Require(IsBindingName(name) && results.Add(name), "Invalid or duplicate effect binding.");
+                if (e.Kind == EffectKind.Select) bindings.Add(name);
+            }
         }
     }
     private static bool IsBindingName(string name) => name.Length is > 0 and <= 24 && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');

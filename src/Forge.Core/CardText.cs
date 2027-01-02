@@ -32,13 +32,15 @@ public static class CardText
     private static bool UsesX(NumberExpression? number, CardCost? cost) => number is not null
         && (number.Stat == "paid_energy" && cost?.EnergyX == true || number.Stat == "paid_stars" && cost?.StarsX == true
             || number.Children.Any(n => UsesX(n, cost)));
-    public static string Number(NumberExpression? number, bool chinese, int fallback = 1, Func<string, string, string>? resource = null, CardCost? cost = null)
+    public static string Number(NumberExpression? number, bool chinese, int fallback = 1, Func<string, string, string>? resource = null, CardCost? cost = null, IReadOnlySet<string>? selections = null)
     {
         if (number is null) return fallback.ToString();
         if (number.Value is decimal value) return value.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture);
         if (number.Stat is { } stat)
         {
             if (UsesX(number, cost)) return "X";
+            if (stat == "result_count" && selections?.Contains(number.Id!) == true)
+                return chinese ? "本次选中的牌数" : "the number of cards selected";
             if (stat == "result_count") return chinese ? "本次消耗的牌数" : "the number of cards exhausted by that effect";
             if (stat == "melody") return chinese ? $"是否持有{Name(number.Id!, true)}旋律（有为1，无为0）"
                 : $"whether you have the {Name(number.Id!, false)} Melody (1 if present, 0 otherwise)";
@@ -76,9 +78,9 @@ public static class CardText
         }
         // Keep legacy programs intact while displaying their subtraction idiom naturally.
         if (number.Add is { Length: 2 } sum && NegativeFactor(sum[1]) is { } subtrahend)
-            return Number(new() { Sub = [sum[0], subtrahend] }, chinese, resource: resource, cost: cost);
-        if (number.Abs is { } operand) return "|" + Number(operand, chinese, resource: resource, cost: cost) + "|";
-        return "(" + string.Join(Operator(number, chinese), number.Terms!.Select(n => Number(n, chinese, resource: resource, cost: cost))) + ")";
+            return Number(new() { Sub = [sum[0], subtrahend] }, chinese, resource: resource, cost: cost, selections: selections);
+        if (number.Abs is { } operand) return "|" + Number(operand, chinese, resource: resource, cost: cost, selections: selections) + "|";
+        return "(" + string.Join(Operator(number, chinese), number.Terms!.Select(n => Number(n, chinese, resource: resource, cost: cost, selections: selections))) + ")";
     }
     private static string Operator(NumberExpression number, bool chinese) => number.Add is not null ? " + " : number.Sub is not null ? " - "
         : number.Mul is not null ? " × " : number.Mod is not null ? chinese ? " 取余 " : " mod " : " ÷ ";
@@ -86,26 +88,26 @@ public static class CardText
         ? factors[0].Value == -1 ? factors[1] : factors[1].Value == -1 ? factors[0] : null : null;
     // Compare corresponding expression nodes; keep unchanged terms plain in upgrade previews.
     public static string NumberUpgrade(NumberExpression? number, NumberExpression? baseline, bool chinese, int fallback = 1,
-        Func<string, string, string>? resource = null, CardCost? cost = null)
+        Func<string, string, string>? resource = null, CardCost? cost = null, IReadOnlySet<string>? selections = null)
     {
         NumberExpression? Normalize(NumberExpression? expression) => expression?.Add is { Length: 2 } sum && NegativeFactor(sum[1]) is { } subtrahend
             ? new() { Sub = [sum[0], subtrahend] } : expression;
         number = Normalize(number); baseline = Normalize(baseline);
-        if (Wire.Encode(number) == Wire.Encode(baseline)) return Number(number, chinese, fallback, resource, cost);
+        if (Wire.Encode(number) == Wire.Encode(baseline)) return Number(number, chinese, fallback, resource, cost, selections: selections);
         if (number?.Abs is { } operand && baseline?.Abs is { } oldOperand)
-            return "|" + NumberUpgrade(operand, oldOperand, chinese, fallback, resource, cost) + "|";
+            return "|" + NumberUpgrade(operand, oldOperand, chinese, fallback, resource, cost, selections: selections) + "|";
         var current = number?.Terms;
         var previous = baseline?.Terms;
         if (current is not null && previous is not null && current.Length == previous.Length && Operator(number!, chinese) == Operator(baseline!, chinese))
-            return "(" + string.Join(Operator(number!, chinese), current.Select((term, i) => NumberUpgrade(term, previous[i], chinese, fallback, resource, cost))) + ")";
+            return "(" + string.Join(Operator(number!, chinese), current.Select((term, i) => NumberUpgrade(term, previous[i], chinese, fallback, resource, cost, selections: selections))) + ")";
         // An added wrapper can retain the complete old expression as one of its terms.
         if (current is not null && current.Any(term => Wire.Encode(Normalize(term)) == Wire.Encode(baseline)))
-            return "(" + string.Join(Operator(number!, chinese), current.Select(term => NumberUpgrade(term, baseline, chinese, fallback, resource, cost))) + ")";
+            return "(" + string.Join(Operator(number!, chinese), current.Select(term => NumberUpgrade(term, baseline, chinese, fallback, resource, cost, selections: selections))) + ")";
         // A changed operator/reference or a new subtree has no reliable leaf correspondence.
-        return "[green]" + Number(number, chinese, fallback, resource, cost) + "[/green]";
+        return "[green]" + Number(number, chinese, fallback, resource, cost, selections: selections) + "[/green]";
     }
-    private static string CountNumber(NumberExpression? number, bool chinese, int fallback = 1, Func<string, string, string>? resource = null, CardCost? cost = null)
-        => number?.Value is decimal value ? EffectRules.Count(value).ToString(System.Globalization.CultureInfo.InvariantCulture) : Number(number, chinese, fallback, resource, cost);
+    private static string CountNumber(NumberExpression? number, bool chinese, int fallback = 1, Func<string, string, string>? resource = null, CardCost? cost = null, IReadOnlySet<string>? selections = null)
+        => number?.Value is decimal value ? EffectRules.Count(value).ToString(System.Globalization.CultureInfo.InvariantCulture) : Number(number, chinese, fallback, resource, cost, selections: selections);
     private static string? RequiredPayment(EffectCondition? condition)
     {
         var stat = condition switch
@@ -117,18 +119,18 @@ public static class CardText
         return stat switch { "event_paid_energy" => "能量", "event_paid_stars" => "星", _ => null };
     }
     public static string Condition(EffectCondition? condition, bool chinese, Func<string, string, string>? resource = null, CardCost? cost = null,
-        EffectCondition? upgradeBaseline = null, bool highlightUpgrade = false)
+        EffectCondition? upgradeBaseline = null, bool highlightUpgrade = false, IReadOnlySet<string>? selections = null)
     {
         if (condition is null) return "";
         if (chinese && RequiredPayment(condition) is { } payment) return "该牌消耗了" + payment;
-        if (condition.Not is { } not) return (chinese ? "不满足 " : "not ") + Condition(not, chinese, resource, cost, upgradeBaseline?.Not, highlightUpgrade);
-        if (condition.All is { } all) return string.Join(chinese ? "且" : " and ", all.Select((c, i) => Condition(c, chinese, resource, cost, upgradeBaseline?.All?.ElementAtOrDefault(i), highlightUpgrade)));
-        if (condition.Any is { } any) return string.Join(chinese ? "或" : " or ", any.Select((c, i) => Condition(c, chinese, resource, cost, upgradeBaseline?.Any?.ElementAtOrDefault(i), highlightUpgrade)));
+        if (condition.Not is { } not) return (chinese ? "不满足 " : "not ") + Condition(not, chinese, resource, cost, upgradeBaseline?.Not, highlightUpgrade, selections);
+        if (condition.All is { } all) return string.Join(chinese ? "且" : " and ", all.Select((c, i) => Condition(c, chinese, resource, cost, upgradeBaseline?.All?.ElementAtOrDefault(i), highlightUpgrade, selections)));
+        if (condition.Any is { } any) return string.Join(chinese ? "或" : " or ", any.Select((c, i) => Condition(c, chinese, resource, cost, upgradeBaseline?.Any?.ElementAtOrDefault(i), highlightUpgrade, selections)));
         string op = condition.Op switch { Comparison.Eq => "=", Comparison.Ne => "≠", Comparison.Gt => ">", Comparison.Ge => "≥", Comparison.Lt => "<", _ => "≤" };
         string Operand(NumberExpression? number, NumberExpression? other, NumberExpression? baseline)
         {
-            string text = highlightUpgrade ? NumberUpgrade(number, baseline, chinese, resource: resource, cost: cost)
-                : Number(number, chinese, resource: resource, cost: cost);
+            string text = highlightUpgrade ? NumberUpgrade(number, baseline, chinese, resource: resource, cost: cost, selections: selections)
+                : Number(number, chinese, resource: resource, cost: cost, selections: selections);
             string? kind = other?.Stat switch { "energy" or "paid_energy" => "energy", "stars" or "paid_stars" => "stars", _ => null };
             return number?.Value is not null && kind is not null ? Resource(kind, text, chinese, resource) : text;
         }
@@ -161,10 +163,30 @@ public static class CardText
             + (filter.Id is { } id ? Name(id, chinese) + (chinese ? "" : " ") : "");
     }
     public static string Pile(CardPileName pile, bool chinese) => chinese ? pile switch { CardPileName.Hand => "手牌", CardPileName.Draw => "抽牌堆", CardPileName.Discard => "弃牌堆", _ => "消耗堆" } : pile.ToString().ToLowerInvariant();
+    // Follow the same parent / fatal / shoot slot order as CardEffect.Flatten.
+    internal static IReadOnlySet<string>?[] SelectionScopes(CardForm form)
+    {
+        var slots = new List<IReadOnlySet<string>?>();
+        void Visit(CardEffect[] effects, HashSet<string>? scope = null)
+        {
+            foreach (var effect in effects)
+            {
+                slots.Add(scope);
+                if (effect.OnFatal is { } fatal) Visit(fatal, scope);
+                if (effect.OnShoot is { } shot) Visit(shot, scope);
+                if (effect is { Kind: EffectKind.Select, As: { } name })
+                    scope = new HashSet<string>(scope ?? [], StringComparer.Ordinal) { name };
+            }
+        }
+        Visit(form.Immediate);
+        foreach (var rule in form.Listeners) Visit(rule.Effects);
+        return slots.ToArray();
+    }
     public static string Render(CardDefinition card, bool chinese, Func<int, string>? amount = null, bool upgraded = false, Func<string, string, string>? resource = null, Func<int, string, NumberExpression?, int, string>? quantity = null, Func<int, int, string>? limit = null) => Render(card.Form(upgraded), chinese, amount, card.Type, resource, quantity, limit, cardTags: card.Tags);
     public static string Render(CardForm form, bool chinese, Func<int, string>? amount = null, ForgeCardType? cardType = null, Func<string, string, string>? resource = null, Func<int, string, NumberExpression?, int, string>? quantity = null, Func<int, int, string>? limit = null,
         CardForm? upgradeBaseline = null, string[]? cardTags = null)
     {
+        var scopes = SelectionScopes(form);
         var conditions = new Dictionary<EffectCondition, EffectCondition?>(ReferenceEqualityComparer.Instance);
         if (upgradeBaseline is not null)
         {
@@ -176,8 +198,8 @@ public static class CardText
                 if (form.Listeners[i].Condition is { } condition)
                     conditions[condition] = upgradeBaseline.Listeners.ElementAtOrDefault(i)?.Condition;
         }
-        string ConditionText(EffectCondition condition) => Condition(condition, chinese, resource, form.Cost,
-            conditions.GetValueOrDefault(condition), upgradeBaseline is not null);
+        string ConditionText(EffectCondition condition, IReadOnlySet<string>? selections) => Condition(condition, chinese, resource, form.Cost,
+            conditions.GetValueOrDefault(condition), upgradeBaseline is not null, selections);
         int index = 0;
         string Action(CardEffect effect)
         {
@@ -185,19 +207,19 @@ public static class CardText
             var before = upgradeBaseline?.AllEffects;
             var baseline = before is not null && slot < before.Length && before[slot].Kind == effect.Kind ? before[slot] : null;
             return RenderEffect(effect, chinese, amount?.Invoke(slot), resource, form.Cost,
-                quantity is null ? null : (name, value, fallback) => quantity(slot, name, value, fallback), Action, ConditionText,
-                baseline, upgradeBaseline is not null);
+                quantity is null ? null : (name, value, fallback) => quantity(slot, name, value, fallback), Action, condition => ConditionText(condition, scopes[slot]),
+                baseline, upgradeBaseline is not null, selections: scopes[slot]);
         }
         var lines = new List<string>();
         var labels = (cardTags ?? []).Where(tag => !MechanicCatalog.Melodies.Contains(tag)).Select(tag => Name(tag, chinese));
         string label = string.Join(chinese ? "、" : ", ", labels);
         if (label.Length > 0) lines.Add(label + (chinese ? "。" : "."));
-        lines.AddRange(RenderEffects(form.Immediate, chinese, Action, resource, form.Cost, ConditionText));
+        lines.AddRange(RenderEffects(form.Immediate, chinese, Action, resource, form.Cost, condition => ConditionText(condition, null)));
         for (int i = 0; i < form.Listeners.Length; i++)
         {
             int ruleIndex = i;
             lines.Add(RenderRule(form.Listeners[i], chinese, Action, cardType == ForgeCardType.Power, resource, form.Cost,
-                limit is null ? null : count => limit(ruleIndex, count), ConditionText));
+                limit is null ? null : count => limit(ruleIndex, count), condition => ConditionText(condition, null)));
         }
         return string.Join("\n", lines);
     }
@@ -213,14 +235,26 @@ public static class CardText
         EffectKind.GainStars => !ReadsStat(condition, "stars"),
         _ => false
     };
-    private static IEnumerable<string> RenderEffects(CardEffect[] effects, bool chinese, Func<CardEffect, string> render,
-        Func<string, string, string>? resource, CardCost? cost, Func<EffectCondition, string>? conditionText = null)
+    private static IEnumerable<string> RenderEffects(CardEffect[] effects, bool chinese, Func<CardEffect, string>? render,
+        Func<string, string, string>? resource, CardCost? cost, Func<EffectCondition, string>? conditionText = null,
+        IReadOnlySet<string>? selections = null)
     {
+        // Standalone rules and subgroups have no form-level slot renderer.
+        if (render is null)
+        {
+            var scope = selections is null ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>(selections, StringComparer.Ordinal);
+            render = effect =>
+            {
+                string text = RenderEffect(effect, chinese, resource: resource, cost: cost, conditionText: conditionText, selections: scope);
+                if (effect is { Kind: EffectKind.Select, As: { } name }) scope.Add(name);
+                return text;
+            };
+        }
         for (int i = 0; i < effects.Length;)
         {
             var effect = effects[i];
             int end = i + 1;
-            if (effect.Condition is { } condition && effect.Repeat is null && effect.Target?.Ref is null or "self")
+            if (effect.Condition is { } condition && !ReadsStat(condition, "result_count") && effect.Repeat is null && effect.Target?.Ref is null or "self")
                 while (end < effects.Length && effects[end].Repeat is null && effects[end].Target?.Ref is null or "self" && effects[end].Condition is { } next
                     && Wire.Encode(condition) == Wire.Encode(next) && PreservesCondition(effects[end - 1], condition)) end++;
             if (end == i + 1) yield return render(effect);
@@ -280,7 +314,7 @@ public static class CardText
         }
         string quota = !firstPaidPlay && rule.Trigger.Limit is { } quotaLimit ? chinese ? $"（{(quotaLimit.Within == CounterScope.Turn ? "每回合" : "本场战斗")}最多生效{limit?.Invoke(quotaLimit.Count) ?? quotaLimit.Count.ToString()}次）" : $" (at most {limit?.Invoke(quotaLimit.Count) ?? quotaLimit.Count.ToString()} activations per {quotaLimit.Within.ToString().ToLowerInvariant()})" : "";
         string condition = rule.Condition is null || payment is not null ? "" : (chinese ? "若" : "if ") + (conditionText?.Invoke(rule.Condition) ?? Condition(rule.Condition, chinese, resource, cost)) + (chinese ? "，" : ": ");
-        var effects = RenderEffects(rule.Effects, chinese, render ?? (e => RenderEffect(e, chinese, resource: resource, cost: cost, conditionText: conditionText)), resource, cost, conditionText);
+        var effects = RenderEffects(rule.Effects, chinese, render, resource, cost, conditionText);
         string text = life + when + quota + (chinese ? "，" : ", ") + condition
             + (chinese ? string.Join(rule.Effects.Any(e => e.Repeat is not null) ? "。" : "，", effects.Select(t => t.TrimEnd('。'))) + "。" : string.Join(" ", effects));
         string eventAmount = rule.Trigger.Event switch
@@ -468,14 +502,14 @@ public static class CardText
         if (w.LastInSeries is bool last) yield return chinese ? last ? "仅限连打的最后一次" : "排除连打的最后一次" : last ? "last play in series only" : "excluding the last play in series";
     }
     public static string RenderEffect(CardEffect e, bool chinese, string? amount = null, Func<string, string, string>? resource = null, CardCost? cost = null, Func<string, NumberExpression?, int, string>? numeric = null, Func<CardEffect, string>? nested = null,
-        Func<EffectCondition, string>? conditionText = null, CardEffect? upgradeBaseline = null, bool highlightUpgrade = false, bool showResolvedAmount = false)
+        Func<EffectCondition, string>? conditionText = null, CardEffect? upgradeBaseline = null, bool highlightUpgrade = false, bool showResolvedAmount = false, IReadOnlySet<string>? selections = null)
     {
-        string Quantity(string slot, NumberExpression? value, int fallback = 1) => numeric?.Invoke(slot, value, fallback) ?? CountNumber(value, chinese, fallback, resource, cost);
+        string Quantity(string slot, NumberExpression? value, int fallback = 1) => numeric?.Invoke(slot, value, fallback) ?? CountNumber(value, chinese, fallback, resource, cost, selections: selections);
         string? repeat = e.Repeat is null ? null : Quantity("repeat", e.Repeat);
         bool attackHits = chinese && e.Kind == EffectKind.Damage && e.Condition is null && e.Repeat is not null
             && (e.Repeat.Value is not null || UsesX(e.Repeat, cost));
-        string n = !showResolvedAmount && UsesX(e.Amount, cost) ? amount is not null && amount.Contains('X') ? amount : Number(e.Amount, chinese, resource: resource, cost: cost)
-            : amount ?? Number(e.Amount, chinese, resource: resource, cost: cost);
+        string n = !showResolvedAmount && UsesX(e.Amount, cost) ? amount is not null && amount.Contains('X') ? amount : Number(e.Amount, chinese, resource: resource, cost: cost, selections: selections)
+            : amount ?? Number(e.Amount, chinese, resource: resource, cost: cost, selections: selections);
         if (e.Kind == EffectKind.Draw && decimal.TryParse(n, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out decimal draws))
             n = decimal.Ceiling(Math.Max(0, draws)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         string quantity = ChineseQuantity(n);
@@ -505,6 +539,8 @@ public static class CardText
         {
             EffectKind.GainEnergy when e.Amount?.Stat == "event_paid_energy" && n == Name("event_paid_energy", true) => "返还其消耗的能量。",
             EffectKind.GainStars when e.Amount?.Stat == "event_paid_stars" && n == Name("event_paid_stars", true) => "返还其消耗的星。",
+            EffectKind.Block when e.Amount?.Stat == "result_count" && e.Target?.Ref is null or "self"
+                => $"获得与{n}相等的格挡。",
             EffectKind.Block when e.Amount?.Stat is "event_paid_energy" or "event_paid_stars" && n == Name(e.Amount.Stat, true)
                 => $"{(e.Target?.Ref is null or "self" ? "" : target)}获得与{n}等量的格挡。",
             EffectKind.Block when e.Amount?.Mul is { Length: 2 } paymentFactors && e.Target?.Ref is null or "self"
@@ -553,12 +589,12 @@ public static class CardText
         }
         if (e.OnFatal is { } fatal)
         {
-            var payoff = RenderEffects(fatal, chinese, nested ?? (child => RenderEffect(child, chinese, resource: resource, cost: cost, conditionText: conditionText)), resource, cost, conditionText);
+            var payoff = RenderEffects(fatal, chinese, nested, resource, cost, conditionText, selections);
             text += chinese ? "\n斩杀时，" + string.Join(fatal.Any(e => e.Repeat is not null) ? "。" : "，", payoff.Select(t => t.TrimEnd('。'))) + "。" : " Fatal: " + string.Join(" ", payoff);
         }
         if (e.OnShoot is { } shot)
         {
-            var payoff = RenderEffects(shot, chinese, nested ?? (child => RenderEffect(child, chinese, resource: resource, cost: cost, conditionText: conditionText)), resource, cost, conditionText);
+            var payoff = RenderEffects(shot, chinese, nested, resource, cost, conditionText, selections);
             if (chinese)
             {
                 // Keep the shot payoff outside any preceding Fatal clause.
@@ -567,12 +603,12 @@ public static class CardText
             }
             else text += " After shooting, " + string.Join(" ", payoff);
         }
-        if (e.Condition is not null) text = (chinese ? "若" : "If ") + (conditionText?.Invoke(e.Condition) ?? Condition(e.Condition, chinese, resource, cost)) + (chinese ? "，" : ": ") + text;
+        if (e.Condition is not null) text = (chinese ? "若" : "If ") + (conditionText?.Invoke(e.Condition) ?? Condition(e.Condition, chinese, resource, cost, selections: selections)) + (chinese ? "，" : ": ") + text;
         if (repeat is not null && !attackHits)
         {
             // A resolved preview must retain its count slot and upgrade highlighting.
             string? each = chinese && e.Condition is null && e.OnFatal is null && e.Until is null
-                && repeat == Number(e.Repeat, true, resource: resource, cost: cost) ? RepeatEach(e.Repeat!) : null;
+                && repeat == Number(e.Repeat, true, resource: resource, cost: cost, selections: selections) ? RepeatEach(e.Repeat!, selections) : null;
             text = each is not null ? each + (text.StartsWith("奥斯提", StringComparison.Ordinal) ? "，奥斯提就" + text[3..] : "，就" + text)
                 : chinese ? $"重复{repeat}次：『{text.TrimEnd('。')}』。" : $"Repeat {repeat} times: “{text.TrimEnd('.')}”.";
         }
@@ -591,11 +627,12 @@ public static class CardText
         else if (rendered != plain) return null;
         return $"该牌每消耗1点{unit}，获得{amount}点格挡。";
     }
-    private static string? RepeatEach(NumberExpression number) => number.Stat switch
+    private static string? RepeatEach(NumberExpression number, IReadOnlySet<string>? selections) => number.Stat switch
     {
         "event_paid_energy" => "该牌每消耗1点能量",
         "event_paid_stars" => "该牌每消耗1点星",
         "melody_count" => "每持有一种旋律",
+        "result_count" when selections?.Contains(number.Id!) == true => "本次每选中一张牌",
         "result_count" => "本次每消耗一张牌",
         "hand_size" => "手牌中每有一张牌",
         "draw_size" => "抽牌堆中每有一张牌",

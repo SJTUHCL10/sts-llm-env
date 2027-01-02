@@ -134,7 +134,12 @@ internal static class GeneratedEffectExecutor
             if (combat is null) return;
             if (!c.Matches(e.Condition)) return;
             var cards = await SelectCards(c, e.Target!, e.Kind);
-            if (e.Kind == EffectKind.Select) { c.Selections[e.As!] = cards; return; }
+            if (e.Kind == EffectKind.Select)
+            {
+                c.Selections[e.As!] = cards;
+                c.Results[e.As!] = cards.Length;
+                return;
+            }
             if (e.Kind == EffectKind.Transform)
             {
                 var replacements = new List<CardTransformation>();

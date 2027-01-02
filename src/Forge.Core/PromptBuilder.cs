@@ -116,7 +116,7 @@ public static class PromptBuilder
             Filter={{{{{filterId}}}}type?:attack|skill|power{{{{(mechanics.Status ? "|status" : "")}}}}|curse,cost?:integer,min_cost?:integer,max_cost?:integer,tag?:{{{{tags}}}},rarity?:common|uncommon|rare,keyword?:keyword,upgraded?:bool}. Fields combine.
             - Use tag:strike or tag:defend for Strike/Defend cards. Choose exact cost or inclusive min_cost/max_cost. Both exclude X costs.
             - as binds a unique name (1..24 ASCII letters, digits or underscores). select takes neither condition nor repeat. Reuse its choice via "selected:NAME".
-            - exhaust with as records the number actually exhausted (0 if skipped). Read it later with {"stat":"result_count","id":"NAME"}.
+            - Read a previous select or exhaust binding with {"stat":"result_count","id":"NAME"}. select records the number selected (0 if empty), fixed even if those cards later move. exhaust with as records the number actually exhausted (0 if skipped).
             Destination to: hand|draw|discard|exhaust. Only to:draw accepts position:top (default)|bottom|random. Copies preserve current combat state.
             Card source={{{{source}}}}{pool?:character|colorless,pick:random|choose,filter?:Filter,upgraded?:bool,options?:integer}.
             Omit pool by default: filter.tag searches all characters and eligible tokens, otherwise use the current character. Explicit pool restricts the search.{{{{(mechanics.Generation ? " For Minions use {pick:random,filter:{tag:minion}} without pool." : "")}}}}{{{{(mechanics.Tarot ? " tarot is filter-only: the 22 native Tarot cards (塔罗牌) from Mythic Form. Omit pool." : "")}}}}

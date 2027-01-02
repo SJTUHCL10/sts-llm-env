@@ -100,7 +100,7 @@ LLM 返回 `{"cards":[...]}`。游戏侧校验卡牌定义，通过原生命令�
 - `pile`: hand/draw/discard/exhaust。
 - `pick`: random/choose/any/all/first/last。`any` 由玩家选择零张至全部符合条件的牌（如储君“护驾！！！”）；`all` 自动选中全部。两者均不带 `count` 或 `up_to`。其余模式数量默认 1，数量会缩至可用张数；随机选择不重复。`up_to: true` 仅用于 `choose`，允许选零张；例如 `pick:choose,count:10,up_to:true` 表示至多选 10 张，`up_to` 本身不是数量。
 - `filter`: id/type/rarity/cost/min_cost/max_cost/tag/upgraded/keyword，可组合，匹配同一张牌。cost 为等值；min_cost/max_cost 为包含边界的区间，不能与 cost 混用。费用筛选使用当前能量费用并排除 X。tag 为 strike/defend/shiv/minion/osty_attack/shoot/wah/cho/ki/tarot。`tarot` 仅用于筛选，匹配原生 `TarotCards.All` 的 22 张牌。
-- `select` 绑定一次选择，后续多个动作使用同一批实例；绑定仅在当前动作组内有效。
+- `select` 绑定一次选择，后续多个动作使用同一批实例。用 `{"stat":"result_count","id":"名称"}` 读取选择完成时的张数，未选中时为 0。之后移动、弃掉或消耗这些牌都不会改变该值。绑定在当前动作组及其嵌套组内有效。
 - 牌堆选择排除正在执行的来源牌。动作只操作战斗中的牌；不修改永久牌组。`this_card` 在持久规则中通过内部实例标识解析，复制品拥有新标识。
 
 例如任意选择手牌中的状态牌并变化为小刀（选择一次，后续动作复用）：

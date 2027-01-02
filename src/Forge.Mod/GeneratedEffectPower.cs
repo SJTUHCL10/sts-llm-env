@@ -83,6 +83,7 @@ public sealed class GeneratedEffectPower : PowerModel
     {
         if (_snapshot is null) return "";
         string prefix = EnergyIconHelper.GetPrefix(this);
+        var scopes = CardText.SelectionScopes(Form);
         int offset = Form.ImmediateEffects.Length;
         var lines = new List<string>();
         for (int i = 0; i < Form.Listeners.Length; i++)
@@ -91,9 +92,10 @@ public sealed class GeneratedEffectPower : PowerModel
             int index = offset;
             string Action(CardEffect effect)
             {
-                string amount = effect.Amount?.Value is not null ? _snapshot.Amounts[index].ToString(System.Globalization.CultureInfo.InvariantCulture) : CardText.Number(effect.Amount, chinese, resource: (kind, value) => CardText.ResourceText(kind, value, prefix));
+                var selections = scopes[index];
+                string amount = effect.Amount?.Value is not null ? _snapshot.Amounts[index].ToString(System.Globalization.CultureInfo.InvariantCulture) : CardText.Number(effect.Amount, chinese, resource: (kind, value) => CardText.ResourceText(kind, value, prefix), selections: selections);
                 index++;
-                return CardText.RenderEffect(effect, chinese, amount, (kind, value) => CardText.ResourceText(kind, value, prefix), Form.Cost, nested: Action);
+                return CardText.RenderEffect(effect, chinese, amount, (kind, value) => CardText.ResourceText(kind, value, prefix), Form.Cost, nested: Action, selections: selections);
             }
             if (_snapshot.State.Remaining[i] != 0)
                 lines.Add(CardText.RenderRule(rule, chinese, Action, combatIsImplicit: true,

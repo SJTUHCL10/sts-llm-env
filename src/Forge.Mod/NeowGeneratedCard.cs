@@ -207,9 +207,10 @@ public sealed class NeowGeneratedCard : CardModel
         var form = ActiveForm;
         var effects = form.AllEffects;
         string Resource(string kind, string value) => CardText.ResourceText(kind, value, EnergyIconHelper.GetPrefix(this));
-        string Amount(int i) => IsFormula(effects[i].Amount) ? FormulaText(i, 'E', effects[i].Amount, chinese, 1) : ResolvedAmount(effects[i], i);
+        var scopes = CardText.SelectionScopes(form);
+        string Amount(int i) => IsFormula(effects[i].Amount) ? FormulaText(i, 'E', effects[i].Amount, chinese, 1, scopes[i]) : ResolvedAmount(effects[i], i);
         string Quantity(int i, string slot, NumberExpression? value, int fallback) => IsFormula(value)
-            ? FormulaText(i, QuantitySlot(slot), value, chinese, fallback)
+            ? FormulaText(i, QuantitySlot(slot), value, chinese, fallback, scopes[i])
             : ResolvedQuantity(i, slot);
 
         string text = CardText.Render(form, chinese, Amount, _definition.Type, Resource, Quantity,
@@ -222,7 +223,7 @@ public sealed class NeowGeneratedCard : CardModel
             if (!numbers.Any(IsFormula) || numbers.Any(GeneratedEffectPreview.NeedsActionResult) || !GeneratedEffectPreview.CanResolve(this, i)) continue;
             int index = i;
             string result = CardText.RenderEffect(effect with { OnFatal = null, OnShoot = null }, chinese, ResolvedAmount(effect, index), Resource, form.Cost,
-                numeric: (slot, _, _) => ResolvedQuantity(index, slot), showResolvedAmount: true).TrimEnd('。', '.');
+                numeric: (slot, _, _) => ResolvedQuantity(index, slot), showResolvedAmount: true, selections: scopes[index]).TrimEnd('。', '.');
             text += chinese ? $"\n（{result}）" : $"\n({result})";
         }
         return CardHighlights.Apply(text, chinese);
@@ -236,14 +237,14 @@ public sealed class NeowGeneratedCard : CardModel
         EffectKind.GainEnergy or EffectKind.GainStars or EffectKind.SetCost or EffectKind.OrbSlots => DynamicVars[$"E{index}"].ToHighlightedString(false),
         _ => $"{{E{index}:diff()}}"
     };
-    private string FormulaText(int index, char slot, NumberExpression? value, bool chinese, int fallback)
+    private string FormulaText(int index, char slot, NumberExpression? value, bool chinese, int fallback, IReadOnlySet<string>? selections)
     {
         string Resource(string kind, string amount) => CardText.ResourceText(kind, amount, EnergyIconHelper.GetPrefix(this));
         if (!IsUpgraded || !DynamicVars[$"{slot}{index}"].WasJustUpgraded)
-            return CardText.Number(value, chinese, fallback, Resource, ActiveForm.Cost);
+            return CardText.Number(value, chinese, fallback, Resource, ActiveForm.Cost, selections);
         var before = _definition.Forms[0].AllEffects;
         var baseline = index < before.Length && before[index].Kind == ActiveForm.AllEffects[index].Kind ? NumericSlot(before[index], slot) : null;
-        return CardText.NumberUpgrade(value, baseline, chinese, fallback, Resource, ActiveForm.Cost);
+        return CardText.NumberUpgrade(value, baseline, chinese, fallback, Resource, ActiveForm.Cost, selections);
     }
     private static string DrawAmountText(DynamicVar variable)
     {

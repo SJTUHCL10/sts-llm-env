@@ -1837,11 +1837,17 @@ static class Smoke
             var joyful = combat.CreateCard(NativeMechanics.Card("joy"), owner); hand.AddInternal(joyful);
             var exhaust = new CardEffect { Kind = EffectKind.Exhaust, As = "spent",
                 Target = new() { Pile = CardPileName.Hand, Pick = SelectionMode.All, Filter = new() { Id = "sadness" } } };
-            Configure([exhaust, gold with { Amount = new() { Stat = "result_count", Id = "spent" } }], ForgeCardType.Skill);
+            var selectSad = exhaust with { Kind = EffectKind.Select, As = "chosen" };
+            var chosenCount = new NumberExpression { Stat = "result_count", Id = "chosen" };
+            Configure([selectSad, exhaust with { Target = "selected:chosen" },
+                gold with { Amount = new() { Add = [chosenCount, new() { Stat = "result_count", Id = "spent" }] } }], ForgeCardType.Skill);
             owner.Gold = 0;
-            Check(Execute(null).Results["spent"] == 2 && owner.Gold == 2
+            Check(card.RuntimeDescriptionText(false).Contains("the number of cards selected"));
+            var selectedSad = Execute(null);
+            Check(selectedSad.Results["chosen"] == 2 && selectedSad.Results["spent"] == 2 && owner.Gold == 4
                 && sad.Pile?.Type == PileType.Exhaust && otherSad.Pile?.Type == PileType.Exhaust && joyful.Pile == hand);
-            Check(Execute(null).Results["spent"] == 0 && owner.Gold == 2);
+            var emptySad = Execute(null);
+            Check(emptySad.Results["chosen"] == 0 && emptySad.Results["spent"] == 0 && owner.Gold == 4);
             owner.PlayerCombatState.ExhaustPile.RemoveInternal(sad);
             owner.PlayerCombatState.ExhaustPile.RemoveInternal(otherSad);
             hand.RemoveInternal(joyful);
